@@ -26,6 +26,7 @@ interface EventsViewProps {
 }
 
 const CURRENCY_OPTIONS = [
+  { value: 'TSH', label: 'TSH', hint: 'Tanzanian Shilling' },
   { value: 'KES', label: 'KES', hint: 'Kenyan Shilling' },
   { value: 'USD', label: 'USD', hint: 'US Dollar' },
   { value: 'EUR', label: 'EUR', hint: 'Euro' },
@@ -54,7 +55,7 @@ export function EventsView({
   const [destination, setDestination] = useState('');
   const [capacity, setCapacity] = useState('40');
   const [ticketPrice, setTicketPrice] = useState('2500');
-  const [currency, setCurrency] = useState('KES');
+  const [currency, setCurrency] = useState('TSH');
   const [welcomeMessage, setWelcomeMessage] = useState(
     'Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready for boarding.'
   );
@@ -85,7 +86,7 @@ export function EventsView({
     setEditDestination(evt.destination);
     setEditCapacity(evt.capacity ? String(evt.capacity) : '');
     setEditTicketPrice(String(evt.ticketPrice ?? 0));
-    setEditCurrency(evt.currency || 'KES');
+    setEditCurrency(evt.currency || 'TSH');
     setEditWelcomeMessage(evt.welcomeMessage || '');
     setEditNotes(evt.notes || '');
     setIsEditing(startInEdit);

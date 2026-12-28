@@ -68,7 +68,7 @@ function mapEventRow(row: EventRow): EventItem {
     destination: row.destination ?? '',
     capacity: row.capacity ?? undefined,
     ticketPrice: Number(row.ticket_price ?? 0),
-    currency: row.currency || 'KES',
+    currency: row.currency || 'TSH',
     welcomeMessage: row.welcome_message ?? '',
     signingSecret: row.signing_secret,
     notes: row.notes ?? undefined,
