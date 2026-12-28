@@ -470,9 +470,6 @@ export function App() {
               <QrCode className="h-4 w-4" />
             </div>
             <span className="text-[14px] font-semibold tracking-tight text-zinc-950">PassFlow</span>
-            <span className="ml-auto rounded bg-zinc-100 px-1.5 py-0.5 font-mono-code text-[10px] font-medium text-zinc-500">
-              OPS
-            </span>
           </div>
 
           {/* Quick Event Switcher */}

@@ -3,10 +3,10 @@ import QRCode from 'qrcode';
 import {
   Calendar,
   Download,
+  Info,
   MapPin,
   Printer,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import type { SharedTicketData } from '../types';
 
@@ -103,7 +103,7 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
           {ticket.welcomeMessage && (
             <div className="border-b border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
               <div className="flex items-start gap-2.5">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
                 <p className="text-xs leading-relaxed text-zinc-600">{ticket.welcomeMessage}</p>
               </div>
             </div>
