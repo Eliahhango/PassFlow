@@ -198,15 +198,16 @@ export function LoginPage({ onSuccess, onNavigate }: AuthPageProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full rounded-lg border border-zinc-200 bg-white py-2.5 pr-10 pl-3.5 text-sm text-zinc-950 outline-none transition focus:border-zinc-400 focus:ring-2 focus:ring-zinc-950/5"
+                className="w-full rounded-lg border border-zinc-200 bg-white py-2.5 pr-16 pl-3.5 text-sm text-zinc-950 outline-none transition focus:border-zinc-400 focus:ring-2 focus:ring-zinc-950/5"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute top-1/2 right-3 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
+                className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{showPassword ? 'Hide' : 'Show'}</span>
               </button>
             </div>
           </div>
@@ -258,6 +259,7 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -394,12 +396,22 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="signup-password" className="block text-xs font-medium text-zinc-700">
-                Password *
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="signup-password" className="block text-xs font-medium text-zinc-700">
+                  Password *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-950"
+                >
+                  {showPassword ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
               <input
                 id="signup-password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={6}
                 autoComplete="new-password"
@@ -416,7 +428,7 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
               </label>
               <input
                 id="signup-confirm"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={6}
                 autoComplete="new-password"
