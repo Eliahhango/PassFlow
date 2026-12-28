@@ -1,7 +1,13 @@
 import type { AppState, EventItem, Participant } from '../types';
+import { DEMO_USER_ID } from './auth';
 import { createSignedQrPayload, generateSigningSecret } from './cryptoTicket';
 
-const STORAGE_KEY = 'passflow_qr_state_v1';
+const LEGACY_STORAGE_KEY = 'passflow_qr_state_v1';
+const USER_STORAGE_PREFIX = 'passflow_qr_state_v2_';
+
+export function getUserStorageKey(userId: string): string {
+  return `${USER_STORAGE_PREFIX}${userId}`;
+}
 
 export function generateId(prefix = 'id'): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -21,6 +27,16 @@ export function generateQrToken(eventName: string): string {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
   return `PF-${slug}-${code}`;
+}
+
+export function createEmptyState(): AppState {
+  return {
+    events: [],
+    participants: [],
+    scanLogs: [],
+    activeEventId: null,
+    soundEnabled: true,
+  };
 }
 
 export function createSeedState(): AppState {
@@ -161,70 +177,85 @@ export function createSeedState(): AppState {
   };
 }
 
-export function loadState(): AppState {
+function normalizeState(parsed: AppState): AppState {
+  const events: EventItem[] = parsed.events.map((evt) => ({
+    ...evt,
+    ticketPrice: typeof evt.ticketPrice === 'number' ? evt.ticketPrice : 0,
+    currency: evt.currency || 'USD',
+    welcomeMessage:
+      evt.welcomeMessage ||
+      'Welcome! Please keep this digital pass ready to present at check-in.',
+    signingSecret: evt.signingSecret || generateSigningSecret(),
+  }));
+
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+
+  const participants: Participant[] = parsed.participants.map((p) => {
+    const evt = eventMap.get(p.eventId);
+    const secret = evt?.signingSecret || 'fallback-secret';
+    const qrPayload =
+      p.qrPayload ||
+      createSignedQrPayload(
+        {
+          t: p.qrToken,
+          e: p.eventId,
+          p: p.id,
+          n: p.name,
+          iat: Math.floor(new Date(p.createdAt || Date.now()).getTime() / 1000),
+        },
+        secret
+      );
+    return {
+      ...p,
+      amountPaid:
+        typeof p.amountPaid === 'number'
+          ? p.amountPaid
+          : p.paymentStatus === 'paid'
+            ? evt?.ticketPrice ?? 0
+            : 0,
+      qrPayload,
+    };
+  });
+
+  return {
+    events,
+    participants,
+    scanLogs: Array.isArray(parsed.scanLogs) ? parsed.scanLogs : [],
+    activeEventId: parsed.activeEventId ?? events[0]?.id ?? null,
+    soundEnabled: parsed.soundEnabled ?? true,
+  };
+}
+
+export function loadStateForUser(userId: string): AppState {
+  const key = getUserStorageKey(userId);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedState();
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      if (userId === DEMO_USER_ID) {
+        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacyRaw) {
+          const parsedLegacy = JSON.parse(legacyRaw) as AppState;
+          if (Array.isArray(parsedLegacy.events) && Array.isArray(parsedLegacy.participants)) {
+            return normalizeState(parsedLegacy);
+          }
+        }
+        return createSeedState();
+      }
+      return createEmptyState();
+    }
     const parsed = JSON.parse(raw) as AppState;
     if (!Array.isArray(parsed.events) || !Array.isArray(parsed.participants)) {
-      return createSeedState();
+      return userId === DEMO_USER_ID ? createSeedState() : createEmptyState();
     }
-
-    // Migrate older stored events/participants seamlessly
-    const events: EventItem[] = parsed.events.map((evt) => ({
-      ...evt,
-      ticketPrice: typeof evt.ticketPrice === 'number' ? evt.ticketPrice : 0,
-      currency: evt.currency || 'USD',
-      welcomeMessage:
-        evt.welcomeMessage ||
-        'Welcome! Please keep this digital pass ready to present at check-in.',
-      signingSecret: evt.signingSecret || generateSigningSecret(),
-    }));
-
-    const eventMap = new Map(events.map((e) => [e.id, e]));
-
-    const participants: Participant[] = parsed.participants.map((p) => {
-      const evt = eventMap.get(p.eventId);
-      const secret = evt?.signingSecret || 'fallback-secret';
-      const qrPayload =
-        p.qrPayload ||
-        createSignedQrPayload(
-          {
-            t: p.qrToken,
-            e: p.eventId,
-            p: p.id,
-            n: p.name,
-            iat: Math.floor(new Date(p.createdAt || Date.now()).getTime() / 1000),
-          },
-          secret
-        );
-      return {
-        ...p,
-        amountPaid:
-          typeof p.amountPaid === 'number'
-            ? p.amountPaid
-            : p.paymentStatus === 'paid'
-              ? evt?.ticketPrice ?? 0
-              : 0,
-        qrPayload,
-      };
-    });
-
-    return {
-      events,
-      participants,
-      scanLogs: Array.isArray(parsed.scanLogs) ? parsed.scanLogs : [],
-      activeEventId: parsed.activeEventId ?? events[0]?.id ?? null,
-      soundEnabled: parsed.soundEnabled ?? true,
-    };
+    return normalizeState(parsed);
   } catch {
-    return createSeedState();
+    return userId === DEMO_USER_ID ? createSeedState() : createEmptyState();
   }
 }
 
-export function saveState(state: AppState): void {
+export function saveStateForUser(userId: string, state: AppState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(getUserStorageKey(userId), JSON.stringify(state));
   } catch {
     // Ignore quota errors
   }

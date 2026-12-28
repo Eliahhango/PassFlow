@@ -3,18 +3,22 @@ import {
   CalendarRange,
   ClipboardList,
   LayoutDashboard,
+  LogOut,
   QrCode,
   RotateCcw,
   ScanLine,
   Users,
 } from 'lucide-react';
-import { SelectDropdown } from './components/SelectDropdown';
+import { LoginPage, SignupPage } from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
+import { LandingPage } from './components/LandingPage';
 import { LogsView } from './components/LogsView';
 import { ParticipantsView } from './components/ParticipantsView';
 import { QrPassModal } from './components/QrPassModal';
 import { ScannerView, type ScanFeedback } from './components/ScannerView';
+import { SelectDropdown } from './components/SelectDropdown';
+import { AuthRequiredPage, NotFoundPage } from './components/StatusPages';
 import { TravellerTicketView } from './components/TravellerTicketView';
 import type {
   AppState,
@@ -27,6 +31,13 @@ import type {
   SharedTicketData,
 } from './types';
 import {
+  DEMO_USER_ID,
+  getActiveSession,
+  loginDemoUser,
+  logoutUser,
+  type AuthSession,
+} from './utils/auth';
+import {
   createSignedQrPayload,
   decodeShareTicket,
   encodeShareTicket,
@@ -35,11 +46,12 @@ import {
 } from './utils/cryptoTicket';
 import { playDuplicateSound, playErrorSound, playSuccessSound } from './utils/sound';
 import {
+  createEmptyState,
   createSeedState,
   generateId,
   generateQrToken,
-  loadState,
-  saveState,
+  loadStateForUser,
+  saveStateForUser,
 } from './utils/storage';
 
 function getInitialSharedTicket(): SharedTicketData | null {
@@ -50,8 +62,22 @@ function getInitialSharedTicket(): SharedTicketData | null {
   return decodeShareTicket(encoded);
 }
 
+function normalizePath(pathname: string): string {
+  if (pathname.length > 1 && pathname.endsWith('/')) {
+    return pathname.slice(0, -1);
+  }
+  return pathname || '/';
+}
+
 export function App() {
-  const [state, setState] = useState<AppState>(() => loadState());
+  const [routePath, setRoutePath] = useState<string>(() =>
+    typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
+  );
+  const [session, setSession] = useState<AuthSession | null>(() => getActiveSession());
+  const [state, setState] = useState<AppState>(() => {
+    const active = getActiveSession();
+    return active ? loadStateForUser(active.userId) : createEmptyState();
+  });
   const [view, setView] = useState<AppView>('dashboard');
   const [scanMode, setScanMode] = useState<ScanMode>('departure');
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
@@ -64,8 +90,51 @@ export function App() {
   );
 
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    const handlePopState = () => {
+      setRoutePath(normalizePath(window.location.pathname));
+      const params = new URLSearchParams(window.location.search);
+      setHasTicketParam(params.has('ticket'));
+      const ticketParam = params.get('ticket');
+      setSharedTicket(ticketParam ? decodeShareTicket(ticketParam) : null);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (session) {
+      saveStateForUser(session.userId, state);
+    }
+  }, [session, state]);
+
+  const navigateRoute = (path: string) => {
+    const normalized = normalizePath(path);
+    if (window.location.pathname !== normalized || window.location.search) {
+      window.history.pushState({}, '', normalized);
+    }
+    setRoutePath(normalized);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleAuthSuccess = (nextSession: AuthSession) => {
+    setSession(nextSession);
+    setState(loadStateForUser(nextSession.userId));
+    setView('dashboard');
+    navigateRoute('/app');
+  };
+
+  const handleTryDemo = () => {
+    const demoSession = loginDemoUser();
+    handleAuthSuccess(demoSession);
+  };
+
+  const handleLogout = () => {
+    logoutUser();
+    setSession(null);
+    setState(createEmptyState());
+    setSelectedPass(null);
+    navigateRoute('/');
+  };
 
   const activeEvent: EventItem | null =
     state.events.find((e) => e.id === state.activeEventId) ?? state.events[0] ?? null;
@@ -108,19 +177,22 @@ export function App() {
     return `${window.location.origin}/?ticket=${encoded}`;
   };
 
+  // Public ticket routes (no login required)
   if (hasTicketParam && !sharedTicket) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] p-4 text-zinc-950">
         <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm">
           <p className="text-sm font-semibold text-rose-600">We couldn&apos;t open this ticket</p>
           <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
-            This ticket link seems incomplete or damaged. Please ask the trip organizer to send you a fresh link.
+            This ticket link seems incomplete or damaged. Please ask the trip organizer to send you a
+            fresh link.
           </p>
           <button
             type="button"
             onClick={() => {
-              window.history.replaceState({}, '', window.location.pathname);
+              window.history.replaceState({}, '', '/');
               setHasTicketParam(false);
+              setRoutePath('/');
             }}
             className="mt-4 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
           >
@@ -136,12 +208,59 @@ export function App() {
       <TravellerTicketView
         ticket={sharedTicket}
         onExitPreview={() => {
-          window.history.replaceState({}, '', window.location.pathname);
+          const target = session ? '/app' : '/';
+          window.history.replaceState({}, '', target);
           setHasTicketParam(false);
           setSharedTicket(null);
+          setRoutePath(target);
         }}
       />
     );
+  }
+
+  // Public marketing & auth routes
+  if (routePath === '/') {
+    return (
+      <LandingPage
+        isAuthenticated={Boolean(session)}
+        onNavigate={navigateRoute}
+        onTryDemo={handleTryDemo}
+      />
+    );
+  }
+
+  if (routePath === '/login') {
+    if (session) {
+      return (
+        <LandingPage
+          isAuthenticated
+          onNavigate={navigateRoute}
+          onTryDemo={handleTryDemo}
+        />
+      );
+    }
+    return <LoginPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+  }
+
+  if (routePath === '/signup') {
+    if (session) {
+      return (
+        <LandingPage
+          isAuthenticated
+          onNavigate={navigateRoute}
+          onTryDemo={handleTryDemo}
+        />
+      );
+    }
+    return <SignupPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+  }
+
+  if (routePath !== '/app') {
+    return <NotFoundPage onNavigate={navigateRoute} isAuthenticated={Boolean(session)} />;
+  }
+
+  if (!session) {
+    return <AuthRequiredPage onNavigate={navigateRoute} />;
   }
 
   const handleNavigate = (nextView: AppView, nextScanMode?: ScanMode) => {
@@ -481,12 +600,16 @@ export function App() {
       <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-zinc-200/80 bg-white px-3 py-4 md:flex print:hidden">
         <div>
           {/* Brand */}
-          <div className="flex items-center gap-2.5 px-2.5 py-1">
+          <button
+            type="button"
+            onClick={() => navigateRoute('/')}
+            className="flex w-full items-center gap-2.5 px-2.5 py-1 text-left"
+          >
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-950 text-white">
               <QrCode className="h-4 w-4" />
             </div>
             <span className="text-[14px] font-semibold tracking-tight text-zinc-950">PassFlow</span>
-          </div>
+          </button>
 
           {/* Quick Event Switcher */}
           {state.events.length > 0 && (
@@ -529,19 +652,38 @@ export function App() {
           </nav>
         </div>
 
-        <div className="border-t border-zinc-100 pt-3">
-          <button
-            type="button"
-            onClick={() => {
-              const seed = createSeedState();
-              setState(seed);
-              setView('dashboard');
-            }}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Demo Data
-          </button>
+        {/* Account & Demo Reset */}
+        <div className="space-y-2 border-t border-zinc-100 pt-3">
+          {session.userId === DEMO_USER_ID && (
+            <button
+              type="button"
+              onClick={() => {
+                const seed = createSeedState();
+                setState(seed);
+                setView('dashboard');
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset Demo Data
+            </button>
+          )}
+
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-2.5 py-2">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-zinc-900">{session.name}</p>
+              <p className="truncate text-[11px] text-zinc-500">{session.email}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-md p-1.5 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-900"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -550,15 +692,20 @@ export function App() {
         {/* Sticky Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white md:hidden">
+            <button
+              type="button"
+              onClick={() => navigateRoute('/')}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white md:hidden"
+              aria-label="Home"
+            >
               <QrCode className="h-3.5 w-3.5" />
-            </div>
+            </button>
             <div className="flex min-w-0 items-center gap-2 text-sm">
               {state.events.length > 1 ? (
                 <SelectDropdown
                   ariaLabel="Switch active event"
                   variant="subtle"
-                  className="w-[165px] md:hidden"
+                  className="w-[155px] md:hidden"
                   menuClassName="w-56"
                   value={activeEvent?.id ?? ''}
                   onChange={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
@@ -582,6 +729,15 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 transition hover:bg-zinc-50 md:hidden"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => handleNavigate('scanner')}

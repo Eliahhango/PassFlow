@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!api/|assets/|icon\\.svg|manifest\\.webmanifest|sw\\.js|og-platform\\.png|og-ticket\\.png).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
