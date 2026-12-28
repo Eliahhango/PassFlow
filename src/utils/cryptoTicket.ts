@@ -163,13 +163,21 @@ export function verifyScannedQrInput(
 ): VerifyQrResult {
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    return { valid: false, reason: 'Empty QR input', token: '' };
+    return {
+      valid: false,
+      reason: 'No ticket code was entered. Please scan a QR code or type the ticket number.',
+      token: '',
+    };
   }
 
   if (trimmed.startsWith('PF1.')) {
     const parts = trimmed.split('.');
     if (parts.length !== 3) {
-      return { valid: false, reason: 'Malformed signed QR structure', token: trimmed };
+      return {
+        valid: false,
+        reason: 'This QR code does not look like a valid PassFlow ticket. Please ask the traveller to open their original ticket link.',
+        token: trimmed,
+      };
     }
     const [, encodedClaims, providedSig] = parts;
     let claimedName: string | undefined;
@@ -187,8 +195,8 @@ export function verifyScannedQrInput(
       return {
         valid: false,
         reason: claimedName
-          ? `Cryptographic signature mismatch (pass claims to be ${claimedName}). Do not accept.`
-          : 'Cryptographic signature mismatch — forged or tampered QR pass.',
+          ? `This pass looks fake or edited (it shows the name ${claimedName}, but its security check failed). Do not allow boarding.`
+          : 'This pass looks fake or edited and failed our security check. Do not allow boarding.',
         token: claimedToken,
         claimedName,
       };
@@ -197,7 +205,11 @@ export function verifyScannedQrInput(
       const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(encodedClaims))) as QrPayloadClaims;
       return { valid: true, token: claims.t, claims, isSigned: true };
     } catch {
-      return { valid: false, reason: 'Corrupted QR payload data', token: trimmed.slice(0, 24) };
+      return {
+        valid: false,
+        reason: 'This QR code could not be read properly. Please ask the traveller to refresh their ticket or use their ticket number.',
+        token: trimmed.slice(0, 24),
+      };
     }
   }
 

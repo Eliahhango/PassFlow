@@ -106,9 +106,9 @@ export function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] p-4 text-zinc-950">
         <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm">
-          <p className="text-sm font-semibold text-rose-600">Invalid or Corrupted Ticket Link</p>
-          <p className="mt-1.5 text-xs text-zinc-500">
-            This ticket link could not be decoded or has been tampered with. Please request a fresh link from the event organizer.
+          <p className="text-sm font-semibold text-rose-600">We couldn&apos;t open this ticket</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+            This ticket link seems incomplete or damaged. Please ask the trip organizer to send you a fresh link.
           </p>
           <button
             type="button"
@@ -118,7 +118,7 @@ export function App() {
             }}
             className="mt-4 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
           >
-            Go to Organizer Console
+            Back to Home
           </button>
         </div>
       </div>
@@ -272,11 +272,11 @@ export function App() {
         qrToken: verification.token || 'INVALID',
         mode,
         outcome: 'invalid',
-        message: `FAKE TICKET — ${verification.reason}`,
+        message: `Blocked fake or edited pass — ${verification.reason}`,
       });
       return {
         outcome: 'invalid',
-        title: 'FAKE TICKET — Invalid Signature',
+        title: 'Fake or Invalid Ticket',
         subtitle: verification.reason,
         token: verification.token || 'INVALID',
         mode,
@@ -298,12 +298,12 @@ export function App() {
         qrToken: normalizedToken,
         mode,
         outcome: 'invalid',
-        message: 'FAKE / UNREGISTERED — Code not found in this event',
+        message: 'Ticket not found for this trip',
       });
       return {
         outcome: 'invalid',
-        title: 'FAKE / UNREGISTERED TICKET',
-        subtitle: `Code "${normalizedToken}" is not registered for ${activeEvent.name}.`,
+        title: 'Ticket Not Found',
+        subtitle: `No ticket with code "${normalizedToken}" was found for ${activeEvent.name}. It may be fake or for a different trip.`,
         token: normalizedToken,
         mode,
         timestamp: nowIso,
@@ -319,12 +319,12 @@ export function App() {
         qrToken: match.qrToken,
         mode,
         outcome: 'unpaid',
-        message: 'Rejected — payment status is UNPAID',
+        message: 'Blocked — payment not completed',
       });
       return {
         outcome: 'unpaid',
-        title: `Payment Required — ${match.name}`,
-        subtitle: 'Registration is marked UNPAID. Collect payment before boarding.',
+        title: `Payment Needed — ${match.name}`,
+        subtitle: `${match.name} has not paid yet. Please collect payment and mark them as Paid before boarding.`,
         token: match.qrToken,
         mode,
         timestamp: nowIso,
@@ -349,7 +349,7 @@ export function App() {
         });
         return {
           outcome: 'duplicate',
-          title: `Ticket Already Used — ${match.name}`,
+          title: `Already Checked In — ${match.name}`,
           subtitle: `${match.name}'s ticket${match.seatOrGroup ? ` (${match.seatOrGroup})` : ''} was already scanned for departure at ${firstTime}.`,
           token: match.qrToken,
           mode,
@@ -406,7 +406,7 @@ export function App() {
       });
       return {
         outcome: 'duplicate',
-        title: `Return Ticket Already Used — ${match.name}`,
+        title: `Already Checked Back In — ${match.name}`,
         subtitle: `${match.name}'s ticket${match.seatOrGroup ? ` (${match.seatOrGroup})` : ''} was already scanned for return at ${firstReturn}.`,
         token: match.qrToken,
         mode,

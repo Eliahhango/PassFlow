@@ -129,10 +129,9 @@ export function ScannerView({
       );
 
       setCameraActive(true);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to access camera.';
+    } catch {
       setCameraError(
-        `${msg} Ensure camera permissions are granted (HTTPS or localhost). You can also use manual entry below.`
+        "We couldn't open your camera. Please allow camera access in your browser settings, or type the ticket number below instead."
       );
       setCameraActive(false);
     }
@@ -364,20 +363,20 @@ export function ScannerView({
       >
         <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 sm:shrink-0">
           <Keyboard className="h-3.5 w-3.5 text-zinc-400" />
-          Manual:
+          Ticket #:
         </div>
         <input
           type="text"
           value={manualCode}
           onChange={(e) => setManualCode(e.target.value)}
-          placeholder="Enter token (e.g., PF-LAKE-6N2V5Q)"
+          placeholder="Type ticket number (e.g., PF-LAKE-6N2V5Q)"
           className="flex-1 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-1.5 font-mono-code text-xs uppercase outline-none focus:border-zinc-400 focus:bg-white"
         />
         <button
           type="submit"
           className="rounded-lg bg-zinc-950 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800"
         >
-          Verify
+          Check
         </button>
       </form>
 

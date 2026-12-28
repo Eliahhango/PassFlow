@@ -258,7 +258,7 @@ export function ParticipantsView({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, seat, or code..."
+            placeholder="Search name, seat, or ticket #..."
             className="w-full rounded-lg border border-zinc-200 bg-white py-1.5 pr-3 pl-8 text-[13px] outline-none focus:border-zinc-400"
           />
         </div>
@@ -396,7 +396,7 @@ export function ParticipantsView({
               <thead className="border-b border-zinc-200/80 bg-zinc-50/70 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-2.5">Participant</th>
-                  <th className="px-4 py-2.5">Pass Code</th>
+                  <th className="px-4 py-2.5">Ticket #</th>
                   <th className="px-4 py-2.5">Payment</th>
                   <th className="px-4 py-2.5">
                     {event.type === 'round-trip' ? 'Departure / Return' : 'Check-In'}
@@ -419,7 +419,7 @@ export function ParticipantsView({
                         <button
                           type="button"
                           onClick={() => void handleCopyToken(p)}
-                          title="Copy pass token"
+                          title="Copy ticket number"
                           className="inline-flex items-center gap-1.5 rounded bg-zinc-100 px-2 py-0.5 font-mono-code text-xs text-zinc-700 transition hover:bg-zinc-200/70"
                         >
                           <span>{p.qrToken}</span>
