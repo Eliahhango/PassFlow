@@ -85,7 +85,7 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
         : 'Pending Payment';
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] px-4 py-8 text-zinc-950 sm:py-12 print:min-h-0 print:bg-white print:p-10">
+    <div className="min-h-screen overflow-x-hidden bg-[#FAFAFA] px-4 py-6 text-zinc-950 sm:py-12 print:min-h-0 print:bg-white print:p-10">
       <div className="mx-auto max-w-md space-y-4">
         {/* Top Brand & Preview Exit */}
         <div className="flex items-center justify-between px-1 print:hidden">
@@ -122,7 +122,7 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
               </span>
             </div>
 
-            <h1 className="mt-3 text-xl font-semibold tracking-tight text-white">
+            <h1 className="mt-3 break-words text-lg font-semibold tracking-tight text-white sm:text-xl">
               Welcome, {ticket.participantName}
             </h1>
             <p className="mt-1 text-sm font-medium text-zinc-300">{ticket.eventName}</p>

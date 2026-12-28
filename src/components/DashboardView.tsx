@@ -81,7 +81,7 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
             </span>
           </div>
           <h2
-            className="mt-2.5 truncate text-xl font-medium tracking-[-0.02em] text-zinc-950 sm:text-2xl"
+            className="mt-2.5 break-words text-lg font-medium tracking-[-0.02em] text-zinc-950 sm:text-2xl"
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
           >
             {event.name}

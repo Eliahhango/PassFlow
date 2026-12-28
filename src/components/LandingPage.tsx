@@ -66,7 +66,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
 
   return (
     <div
-      className={`min-h-screen transition-colors duration-200 ${
+      className={`min-h-screen overflow-x-hidden transition-colors duration-200 ${
         isDark
           ? 'bg-[#121212] text-white/90 selection:bg-white/20 selection:text-white'
           : 'bg-[#FAFAFA] text-zinc-950 selection:bg-zinc-900/10 selection:text-zinc-950'
@@ -206,9 +206,9 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           }`}
         />
 
-        <div className="relative mx-auto flex min-h-[76vh] max-w-5xl flex-col items-center justify-center px-5 py-24 text-center sm:px-8 sm:py-32">
+        <div className="relative mx-auto flex min-h-[68vh] max-w-5xl flex-col items-center justify-center px-5 py-16 text-center sm:min-h-[76vh] sm:px-8 sm:py-32">
           <h1
-            className={`max-w-3xl text-4xl font-normal tracking-[-0.03em] sm:text-6xl sm:leading-[1.14] ${
+            className={`max-w-3xl text-[30px] leading-[1.16] font-normal tracking-[-0.03em] sm:text-5xl md:text-6xl md:leading-[1.14] ${
               isDark ? 'text-white/95' : 'text-zinc-950'
             }`}
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
@@ -216,7 +216,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             Event check-in and trip boarding, verified by QR.
           </h1>
           <p
-            className={`mt-6 max-w-xl text-base leading-relaxed sm:text-lg ${
+            className={`mt-4 max-w-xl text-[15px] leading-relaxed sm:mt-6 sm:text-lg ${
               isDark ? 'text-white/70' : 'text-zinc-700'
             }`}
           >
@@ -224,11 +224,11 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             return boarding from any mobile browser.
           </p>
 
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-8 flex w-full max-w-xs flex-col items-stretch justify-center gap-3 sm:mt-10 sm:w-auto sm:max-w-none sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className={`inline-flex items-center gap-2.5 rounded-lg py-2.5 pr-2.5 pl-5 text-sm font-medium transition ${
+              className={`inline-flex items-center justify-center gap-2.5 rounded-lg py-2.5 pr-2.5 pl-5 text-sm font-medium transition ${
                 isDark
                   ? 'bg-white/95 text-[#121212] hover:bg-white'
                   : 'bg-zinc-950 text-white hover:bg-zinc-800'
@@ -259,10 +259,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
       </section>
 
       {/* Interactive 2-Column Product Showcase (Micro1 Pillar Pattern) */}
-      <section id="workflow" className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
+      <section id="workflow" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-28">
         <div className="mx-auto max-w-2xl text-center">
           <h2
-            className={`text-3xl font-medium tracking-[-0.025em] sm:text-5xl ${
+            className={`text-2xl font-medium tracking-[-0.025em] sm:text-4xl md:text-5xl ${
               isDark ? 'text-white/95' : 'text-zinc-950'
             }`}
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
@@ -296,7 +296,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                 >
                   <div className="flex items-center justify-between gap-4">
                     <span
-                      className={`text-xl font-normal tracking-tight sm:text-2xl ${
+                      className={`text-lg font-normal tracking-tight sm:text-2xl ${
                         isActive
                           ? isDark
                             ? 'text-white'
@@ -504,12 +504,12 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
 
       {/* Editorial Statement Break */}
       <section
-        className={`border-y px-5 py-16 text-center sm:py-20 ${
+        className={`border-y px-5 py-12 text-center sm:py-20 ${
           isDark ? 'border-white/[0.08] bg-[#161616]' : 'border-zinc-200/80 bg-white'
         }`}
       >
         <p
-          className={`mx-auto max-w-3xl text-2xl font-normal tracking-[-0.02em] sm:text-4xl ${
+          className={`mx-auto max-w-3xl text-xl font-normal tracking-[-0.02em] sm:text-3xl md:text-4xl ${
             isDark ? 'text-white/90' : 'text-zinc-900'
           }`}
           style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
@@ -519,10 +519,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
       </section>
 
       {/* 3-Column Monochrome Architectural Proof Cards */}
-      <section id="verification" className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
+      <section id="verification" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-28">
         <div className="mx-auto max-w-2xl text-center">
           <h2
-            className={`text-3xl font-medium tracking-[-0.025em] sm:text-5xl ${
+            className={`text-2xl font-medium tracking-[-0.025em] sm:text-4xl md:text-5xl ${
               isDark ? 'text-white/95' : 'text-zinc-950'
             }`}
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
@@ -644,7 +644,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         <div className="mx-auto max-w-6xl">
           <div className="text-center">
             <h2
-              className={`text-3xl font-normal tracking-[-0.025em] sm:text-5xl ${
+              className={`text-2xl font-normal tracking-[-0.025em] sm:text-4xl md:text-5xl ${
                 isDark ? 'text-white/90' : 'text-zinc-950'
               }`}
               style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}

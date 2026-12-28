@@ -39,7 +39,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
 
   return (
     <div
-      className={`min-h-screen transition-colors duration-200 ${
+      className={`min-h-screen overflow-x-hidden transition-colors duration-200 ${
         isDark ? 'bg-[#121212] text-white/90' : 'bg-[#FAFAFA] text-zinc-950'
       }`}
     >
@@ -157,7 +157,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
         {/* Main Content Card */}
         <main className="md:col-span-9">
           <article
-            className={`rounded-2xl border p-6 sm:p-8 ${
+            className={`break-words rounded-2xl border p-5 sm:p-8 ${
               isDark ? 'border-[#313131] bg-[#191919]' : 'border-zinc-200/80 bg-white'
             }`}
           >
