@@ -779,7 +779,39 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             </div>
           </div>
 
-          <div className="mt-12 select-none pt-2 pb-4 text-center">
+          <div
+            className={`mt-10 flex flex-col items-center justify-between gap-3 border-t pt-6 text-xs sm:flex-row ${
+              isDark ? 'border-white/[0.08] text-white/45' : 'border-zinc-200 text-zinc-500'
+            }`}
+          >
+            <p>© {new Date().getFullYear()} PassFlow. All rights reserved.</p>
+            <p>
+              Made by{' '}
+              <a
+                href="https://github.com/Eliahhango"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`font-medium underline-offset-4 hover:underline ${
+                  isDark ? 'text-white/80 hover:text-white' : 'text-zinc-900 hover:text-zinc-950'
+                }`}
+              >
+                Eliah Hango
+              </a>
+              {' · '}
+              <a
+                href="https://github.com/Eliahhango"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`underline-offset-4 hover:underline ${
+                  isDark ? 'text-white/65 hover:text-white' : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                GitHub
+              </a>
+            </p>
+          </div>
+
+          <div className="mt-10 select-none pt-2 pb-4 text-center">
             <p
               className={`text-[15vw] font-medium leading-[1.15] tracking-[-0.04em] sm:text-[120px] ${
                 isDark ? 'text-white/[0.05]' : 'text-zinc-950/[0.05]'
