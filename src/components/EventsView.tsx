@@ -54,7 +54,7 @@ export function EventsView({
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
   const [capacity, setCapacity] = useState('40');
-  const [ticketPrice, setTicketPrice] = useState('2500');
+  const [ticketPrice, setTicketPrice] = useState('3000');
   const [currency, setCurrency] = useState('TSH');
   const [welcomeMessage, setWelcomeMessage] = useState(
     'Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready for boarding.'

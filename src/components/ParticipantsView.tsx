@@ -203,7 +203,7 @@ export function ParticipantsView({
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+254 7..."
+                placeholder="+255 7..."
                 className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
               />
             </div>
