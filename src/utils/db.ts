@@ -8,6 +8,7 @@ import type {
   ScanLogEntry,
   ScanMode,
   ScanOutcome,
+  SharedTicketData,
 } from '../types';
 
 interface EventRow {
@@ -213,4 +214,11 @@ export async function insertScanLogInDb(
 
 export async function clearEventLogsInDb(_userId: string, eventId: string): Promise<void> {
   await apiFetch(`/api/scan-logs/event/${eventId}`, { method: 'DELETE' });
+}
+
+export async function fetchPublicTicket(token: string): Promise<SharedTicketData> {
+  const res = await apiFetch<{ ticket: SharedTicketData }>(
+    `/api/public/ticket/${encodeURIComponent(token.trim())}`
+  );
+  return res.ticket;
 }

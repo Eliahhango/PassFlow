@@ -1,10 +1,12 @@
 // Vercel Edge Middleware: injects personalized Open Graph & Twitter link preview
-// metadata whenever a shared `/?ticket=...` URL is fetched by social crawlers
+// metadata whenever a shared `/?t=...` or `/?ticket=...` URL is fetched by social crawlers
 // (WhatsApp, Telegram, X/Twitter, iMessage, Slack, Discord).
 
 export const config = {
   matcher: '/',
 };
+
+const API_BASE_URL = 'https://passflow-api-production.up.railway.app';
 
 interface TicketClaims {
   v?: number;
@@ -46,12 +48,30 @@ function decodeTicketParam(encoded: string): TicketClaims | null {
   }
 }
 
+async function fetchShortTicket(token: string): Promise<TicketClaims | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/public/ticket/${encodeURIComponent(token.trim())}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ticket?: TicketClaims };
+    return data.ticket ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export default async function middleware(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
+  const shortToken = url.searchParams.get('t');
   const ticketParam = url.searchParams.get('ticket');
-  if (!ticketParam) return undefined;
 
-  const ticket = decodeTicketParam(ticketParam);
+  if (!shortToken && !ticketParam) return undefined;
+
+  const ticket = shortToken
+    ? await fetchShortTicket(shortToken)
+    : ticketParam
+      ? decodeTicketParam(ticketParam)
+      : null;
+
   if (!ticket) return undefined;
 
   const indexUrl = new URL('/index.html', url.origin);
@@ -88,6 +108,10 @@ export default async function middleware(request: Request): Promise<Response | u
     .replace(
       /<meta property="og:image" content="[^"]*"\s*\/>/,
       `<meta property="og:image" content="${imageUrl}" />`
+    )
+    .replace(
+      /<meta property="og:image:secure_url" content="[^"]*"\s*\/>/,
+      `<meta property="og:image:secure_url" content="${imageUrl}" />`
     )
     .replace(
       /<meta name="twitter:title" content="[^"]*"\s*\/>/,

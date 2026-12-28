@@ -39,7 +39,6 @@ import {
 import {
   createSignedQrPayload,
   decodeShareTicket,
-  encodeShareTicket,
   generateSigningSecret,
   verifyScannedQrInput,
 } from './utils/cryptoTicket';
@@ -47,6 +46,7 @@ import {
   clearEventLogsInDb,
   deleteEventInDb,
   deleteParticipantInDb,
+  fetchPublicTicket,
   fetchUserWorkspace,
   insertEventInDb,
   insertParticipantInDb,
@@ -87,11 +87,40 @@ export function App() {
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
   const [hasTicketParam, setHasTicketParam] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).has('ticket');
+    const params = new URLSearchParams(window.location.search);
+    return params.has('t') || params.has('ticket');
+  });
+  const [ticketLoading, setTicketLoading] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).has('t');
   });
   const [sharedTicket, setSharedTicket] = useState<SharedTicketData | null>(() =>
     getInitialSharedTicket()
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const shortToken = new URLSearchParams(window.location.search).get('t');
+    if (!shortToken) return;
+    let cancelled = false;
+    setTicketLoading(true);
+    void fetchPublicTicket(shortToken)
+      .then((ticket) => {
+        if (!cancelled) {
+          setSharedTicket(ticket);
+          setTicketLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSharedTicket(null);
+          setTicketLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -213,12 +242,18 @@ export function App() {
   });
 
   const buildShareLink = (participant: Participant): string => {
-    if (!activeEvent) return window.location.origin;
-    const encoded = encodeShareTicket(buildShareData(participant, activeEvent));
-    return `${window.location.origin}/?ticket=${encoded}`;
+    return `${window.location.origin}/?t=${encodeURIComponent(participant.qrToken)}`;
   };
 
   // Public ticket routes (no login required)
+  if (hasTicketParam && ticketLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] p-4 text-xs text-zinc-500">
+        Loading your ticket...
+      </div>
+    );
+  }
+
   if (hasTicketParam && !sharedTicket) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] p-4 text-zinc-950">
@@ -956,10 +991,10 @@ export function App() {
           shareUrl={buildShareLink(selectedPass)}
           onOpenTicketPage={() => {
             const data = buildShareData(selectedPass, activeEvent);
-            const encoded = encodeShareTicket(data);
-            window.history.replaceState({}, '', `?ticket=${encoded}`);
+            window.history.replaceState({}, '', `?t=${encodeURIComponent(selectedPass.qrToken)}`);
             setSelectedPass(null);
             setHasTicketParam(true);
+            setTicketLoading(false);
             setSharedTicket(data);
           }}
           onClose={() => setSelectedPass(null)}

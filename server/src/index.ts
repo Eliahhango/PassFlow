@@ -50,6 +50,67 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+// Public Ticket Lookup (safe fields only; never exposes signing_secret or user_id)
+app.get('/api/public/ticket/:token', async (req, res) => {
+  try {
+    const token = String(req.params.token ?? '').trim().toUpperCase();
+    if (!token) {
+      return res.status(400).json({ error: 'Ticket code is required.' });
+    }
+
+    const result = await pool.query(
+      `select
+         p.qr_token,
+         p.qr_payload,
+         p.name as participant_name,
+         p.seat_or_group,
+         p.payment_status,
+         p.amount_paid,
+         e.name as event_name,
+         e.type as event_type,
+         e.date,
+         e.time,
+         e.origin,
+         e.destination,
+         e.welcome_message,
+         e.currency
+       from participants p
+       join events e on e.id = p.event_id
+       where upper(p.qr_token) = $1
+       limit 1`,
+      [token]
+    );
+
+    if (!result.rowCount || result.rowCount === 0) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+
+    const r = result.rows[0];
+    return res.json({
+      ticket: {
+        v: 1,
+        token: r.qr_token,
+        qrPayload: r.qr_payload,
+        eventName: r.event_name,
+        eventType: r.event_type,
+        date: r.date,
+        time: r.time,
+        origin: r.origin,
+        destination: r.destination ?? '',
+        welcomeMessage: r.welcome_message ?? '',
+        participantName: r.participant_name,
+        seatOrGroup: r.seat_or_group ?? '',
+        paymentStatus: r.payment_status,
+        amountPaid: Number(r.amount_paid ?? 0),
+        currency: r.currency || 'TSH',
+      },
+    });
+  } catch (err) {
+    console.error('Public ticket lookup error:', err);
+    return res.status(500).json({ error: 'Could not load ticket.' });
+  }
+});
+
 // Auth Routes
 app.post('/api/auth/signup', authLimiter, async (req, res) => {
   try {
