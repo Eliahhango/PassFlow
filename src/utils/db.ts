@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import type {
   AppState,
   EventItem,
@@ -12,7 +12,6 @@ import type {
 
 interface EventRow {
   id: string;
-  user_id: string;
   name: string;
   type: EventType;
   date: string;
@@ -30,7 +29,6 @@ interface EventRow {
 
 interface ParticipantRow {
   id: string;
-  user_id: string;
   event_id: string;
   name: string;
   phone: string;
@@ -46,7 +44,6 @@ interface ParticipantRow {
 
 interface ScanLogRow {
   id: string;
-  user_id: string;
   event_id: string;
   participant_id: string | null;
   participant_name: string | null;
@@ -107,33 +104,16 @@ function mapScanLogRow(row: ScanLogRow): ScanLogEntry {
   };
 }
 
-export async function fetchUserWorkspace(userId: string): Promise<AppState> {
-  const [eventsRes, participantsRes, logsRes] = await Promise.all([
-    supabase
-      .from('passflow_events')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('passflow_participants')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('passflow_scan_logs')
-      .select('*')
-      .eq('user_id', userId)
-      .order('timestamp', { ascending: false })
-      .limit(200),
-  ]);
+export async function fetchUserWorkspace(_userId: string): Promise<AppState> {
+  const res = await apiFetch<{
+    events: EventRow[];
+    participants: ParticipantRow[];
+    scanLogs: ScanLogRow[];
+  }>('/api/workspace');
 
-  if (eventsRes.error) throw eventsRes.error;
-  if (participantsRes.error) throw participantsRes.error;
-  if (logsRes.error) throw logsRes.error;
-
-  const events = ((eventsRes.data ?? []) as EventRow[]).map(mapEventRow);
-  const participants = ((participantsRes.data ?? []) as ParticipantRow[]).map(mapParticipantRow);
-  const scanLogs = ((logsRes.data ?? []) as ScanLogRow[]).map(mapScanLogRow);
+  const events = res.events.map(mapEventRow);
+  const participants = res.participants.map(mapParticipantRow);
+  const scanLogs = res.scanLogs.map(mapScanLogRow);
 
   return {
     events,
@@ -145,73 +125,34 @@ export async function fetchUserWorkspace(userId: string): Promise<AppState> {
 }
 
 export async function insertEventInDb(
-  userId: string,
+  _userId: string,
   data: Omit<EventItem, 'id' | 'createdAt'>
 ): Promise<EventItem> {
-  const { data: row, error } = await supabase
-    .from('passflow_events')
-    .insert({
-      user_id: userId,
-      name: data.name,
-      type: data.type,
-      date: data.date,
-      time: data.time,
-      origin: data.origin,
-      destination: data.destination ?? '',
-      capacity: data.capacity ?? null,
-      ticket_price: data.ticketPrice,
-      currency: data.currency,
-      welcome_message: data.welcomeMessage,
-      signing_secret: data.signingSecret,
-      notes: data.notes ?? null,
-    })
-    .select('*')
-    .single();
-
-  if (error || !row) throw error ?? new Error('Failed to create event');
-  return mapEventRow(row as EventRow);
+  const res = await apiFetch<{ event: EventRow }>('/api/events', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return mapEventRow(res.event);
 }
 
 export async function updateEventInDb(
-  userId: string,
+  _userId: string,
   eventId: string,
   updates: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>
 ): Promise<EventItem> {
-  const { data: row, error } = await supabase
-    .from('passflow_events')
-    .update({
-      name: updates.name,
-      type: updates.type,
-      date: updates.date,
-      time: updates.time,
-      origin: updates.origin,
-      destination: updates.destination ?? '',
-      capacity: updates.capacity ?? null,
-      ticket_price: updates.ticketPrice,
-      currency: updates.currency,
-      welcome_message: updates.welcomeMessage,
-      notes: updates.notes ?? null,
-    })
-    .eq('id', eventId)
-    .eq('user_id', userId)
-    .select('*')
-    .single();
-
-  if (error || !row) throw error ?? new Error('Failed to update event');
-  return mapEventRow(row as EventRow);
+  const res = await apiFetch<{ event: EventRow }>(`/api/events/${eventId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return mapEventRow(res.event);
 }
 
-export async function deleteEventInDb(userId: string, eventId: string): Promise<void> {
-  const { error } = await supabase
-    .from('passflow_events')
-    .delete()
-    .eq('id', eventId)
-    .eq('user_id', userId);
-  if (error) throw error;
+export async function deleteEventInDb(_userId: string, eventId: string): Promise<void> {
+  await apiFetch(`/api/events/${eventId}`, { method: 'DELETE' });
 }
 
 export async function insertParticipantInDb(
-  userId: string,
+  _userId: string,
   data: {
     id: string;
     eventId: string;
@@ -224,93 +165,52 @@ export async function insertParticipantInDb(
     qrPayload: string;
   }
 ): Promise<Participant> {
-  const { data: row, error } = await supabase
-    .from('passflow_participants')
-    .insert({
-      id: data.id,
-      user_id: userId,
-      event_id: data.eventId,
-      name: data.name,
-      phone: data.phone,
-      seat_or_group: data.seatOrGroup,
-      payment_status: data.paymentStatus,
-      amount_paid: data.amountPaid,
-      qr_token: data.qrToken,
-      qr_payload: data.qrPayload,
-    })
-    .select('*')
-    .single();
-
-  if (error || !row) throw error ?? new Error('Failed to register participant');
-  return mapParticipantRow(row as ParticipantRow);
+  const res = await apiFetch<{ participant: ParticipantRow }>('/api/participants', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  return mapParticipantRow(res.participant);
 }
 
 export async function updateParticipantPaymentInDb(
-  userId: string,
+  _userId: string,
   participantId: string,
   paymentStatus: PaymentStatus,
   amountPaid: number
 ): Promise<void> {
-  const { error } = await supabase
-    .from('passflow_participants')
-    .update({ payment_status: paymentStatus, amount_paid: amountPaid })
-    .eq('id', participantId)
-    .eq('user_id', userId);
-  if (error) throw error;
+  await apiFetch(`/api/participants/${participantId}/payment`, {
+    method: 'PATCH',
+    body: JSON.stringify({ paymentStatus, amountPaid }),
+  });
 }
 
 export async function updateParticipantScanInDb(
-  userId: string,
+  _userId: string,
   participantId: string,
   field: 'departed_at' | 'returned_at',
   timestampIso: string
 ): Promise<void> {
-  const { error } = await supabase
-    .from('passflow_participants')
-    .update({ [field]: timestampIso })
-    .eq('id', participantId)
-    .eq('user_id', userId);
-  if (error) throw error;
+  await apiFetch(`/api/participants/${participantId}/scan`, {
+    method: 'PATCH',
+    body: JSON.stringify({ field, timestamp: timestampIso }),
+  });
 }
 
-export async function deleteParticipantInDb(userId: string, participantId: string): Promise<void> {
-  const { error } = await supabase
-    .from('passflow_participants')
-    .delete()
-    .eq('id', participantId)
-    .eq('user_id', userId);
-  if (error) throw error;
+export async function deleteParticipantInDb(_userId: string, participantId: string): Promise<void> {
+  await apiFetch(`/api/participants/${participantId}`, { method: 'DELETE' });
 }
 
 export async function insertScanLogInDb(
-  userId: string,
+  _userId: string,
   entry: Omit<ScanLogEntry, 'id' | 'timestamp'> & { timestamp: string }
 ): Promise<ScanLogEntry> {
-  const { data: row, error } = await supabase
-    .from('passflow_scan_logs')
-    .insert({
-      user_id: userId,
-      event_id: entry.eventId,
-      participant_id: entry.participantId,
-      participant_name: entry.participantName,
-      qr_token: entry.qrToken,
-      mode: entry.mode,
-      outcome: entry.outcome,
-      message: entry.message,
-      timestamp: entry.timestamp,
-    })
-    .select('*')
-    .single();
-
-  if (error || !row) throw error ?? new Error('Failed to save scan log');
-  return mapScanLogRow(row as ScanLogRow);
+  const res = await apiFetch<{ log: ScanLogRow }>('/api/scan-logs', {
+    method: 'POST',
+    body: JSON.stringify(entry),
+  });
+  return mapScanLogRow(res.log);
 }
 
-export async function clearEventLogsInDb(userId: string, eventId: string): Promise<void> {
-  const { error } = await supabase
-    .from('passflow_scan_logs')
-    .delete()
-    .eq('event_id', eventId)
-    .eq('user_id', userId);
-  if (error) throw error;
+export async function clearEventLogsInDb(_userId: string, eventId: string): Promise<void> {
+  await apiFetch(`/api/scan-logs/event/${eventId}`, { method: 'DELETE' });
 }

@@ -1,5 +1,4 @@
-import type { User } from '@supabase/supabase-js';
-import { supabase } from '../lib/supabase';
+import { apiFetch, getAuthToken, setAuthToken } from '../lib/api';
 
 export interface AuthSession {
   userId: string;
@@ -8,36 +7,28 @@ export interface AuthSession {
   organization?: string;
 }
 
-function mapSupabaseUser(user: User | null): AuthSession | null {
-  if (!user || !user.email) return null;
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const name =
-    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
-    (typeof meta.name === 'string' && meta.name.trim()) ||
-    user.email.split('@')[0];
-  const organization =
-    typeof meta.organization === 'string' && meta.organization.trim()
-      ? meta.organization.trim()
-      : undefined;
+type AuthListener = (session: AuthSession | null) => void;
+const listeners = new Set<AuthListener>();
 
-  return {
-    userId: user.id,
-    name,
-    email: user.email,
-    organization,
-  };
+function notify(session: AuthSession | null): void {
+  listeners.forEach((cb) => cb(session));
 }
 
 export async function getActiveSession(): Promise<AuthSession | null> {
-  const { data } = await supabase.auth.getSession();
-  return mapSupabaseUser(data.session?.user ?? null);
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const res = await apiFetch<{ user: AuthSession }>('/api/auth/me');
+    return res.user;
+  } catch {
+    setAuthToken(null);
+    return null;
+  }
 }
 
-export function onAuthChange(callback: (session: AuthSession | null) => void): () => void {
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(mapSupabaseUser(session?.user ?? null));
-  });
-  return () => data.subscription.unsubscribe();
+export function onAuthChange(callback: AuthListener): () => void {
+  listeners.add(callback);
+  return () => listeners.delete(callback);
 }
 
 export async function registerUser(input: {
@@ -62,31 +53,25 @@ export async function registerUser(input: {
     return { ok: false, error: 'Password must be at least 6 characters long.' };
   }
 
-  const { data, error } = await supabase.auth.signUp({
-    email: cleanEmail,
-    password: input.password,
-    options: {
-      data: {
-        full_name: cleanName,
-        organization: cleanOrg ?? '',
-      },
-      emailRedirectTo: `${window.location.origin}/app`,
-    },
-  });
-
-  if (error) {
-    return { ok: false, error: error.message };
+  try {
+    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: cleanName,
+        email: cleanEmail,
+        organization: cleanOrg,
+        password: input.password,
+      }),
+    });
+    setAuthToken(res.token);
+    notify(res.user);
+    return { ok: true, session: res.user };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not create your account.',
+    };
   }
-
-  if (!data.session || !data.user) {
-    return { ok: true, needsConfirmation: true, email: cleanEmail };
-  }
-
-  const session = mapSupabaseUser(data.user);
-  if (!session) {
-    return { ok: false, error: 'Could not start your session. Please try signing in.' };
-  }
-  return { ok: true, session };
 }
 
 export async function loginUser(input: {
@@ -98,35 +83,43 @@ export async function loginUser(input: {
     return { ok: false, error: 'Please enter both your email and password.' };
   }
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: cleanEmail,
-    password: input.password,
-  });
-
-  if (error) {
-    return { ok: false, error: error.message };
+  try {
+    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail, password: input.password }),
+    });
+    setAuthToken(res.token);
+    notify(res.user);
+    return { ok: true, session: res.user };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Invalid email or password.',
+    };
   }
-
-  const session = mapSupabaseUser(data.user);
-  if (!session) {
-    return { ok: false, error: 'Could not load your account details. Please try again.' };
-  }
-  return { ok: true, session };
 }
 
-export async function loginWithGoogle(): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo: `${window.location.origin}/app`,
-    },
-  });
-  if (error) {
-    return { ok: false, error: error.message };
+export async function loginWithGoogleAccount(input: {
+  email: string;
+  name: string;
+}): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    setAuthToken(res.token);
+    notify(res.user);
+    return { ok: true, session: res.user };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not sign in with Google.',
+    };
   }
-  return { ok: true };
 }
 
 export async function logoutUser(): Promise<void> {
-  await supabase.auth.signOut();
+  setAuthToken(null);
+  notify(null);
 }

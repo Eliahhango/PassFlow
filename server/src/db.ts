@@ -1,0 +1,89 @@
+import { Pool } from 'pg';
+
+const connectionString = process.env.DATABASE_URL;
+
+if (!connectionString) {
+  throw new Error('DATABASE_URL environment variable is required.');
+}
+
+export const pool = new Pool({
+  connectionString,
+  ssl:
+    process.env.DATABASE_SSL === 'true'
+      ? { rejectUnauthorized: false }
+      : undefined,
+  max: 10,
+  idleTimeoutMillis: 30000,
+});
+
+export async function initDatabase(): Promise<void> {
+  await pool.query(`
+    create extension if not exists pgcrypto;
+
+    create table if not exists users (
+      id uuid primary key default gen_random_uuid(),
+      name text not null check (char_length(name) between 1 and 160),
+      email text not null unique,
+      organization text,
+      password_hash text not null,
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists events (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      name text not null check (char_length(name) between 1 and 160),
+      type text not null check (type in ('round-trip', 'single-entry')),
+      date text not null,
+      time text not null,
+      origin text not null check (char_length(origin) between 1 and 200),
+      destination text not null default '',
+      capacity integer check (capacity is null or capacity > 0),
+      ticket_price numeric(12, 2) not null default 0 check (ticket_price >= 0),
+      currency text not null default 'TSH' check (char_length(currency) between 1 and 10),
+      welcome_message text not null default '',
+      signing_secret text not null,
+      notes text,
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists events_user_id_idx on events (user_id);
+
+    create table if not exists participants (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      event_id uuid not null references events(id) on delete cascade,
+      name text not null check (char_length(name) between 1 and 160),
+      phone text not null default '',
+      seat_or_group text not null default '',
+      payment_status text not null check (payment_status in ('paid', 'unpaid')),
+      amount_paid numeric(12, 2) not null default 0 check (amount_paid >= 0),
+      qr_token text not null,
+      qr_payload text not null,
+      departed_at timestamptz,
+      returned_at timestamptz,
+      created_at timestamptz not null default now(),
+      unique (event_id, qr_token)
+    );
+
+    create index if not exists participants_user_id_idx on participants (user_id);
+    create index if not exists participants_event_id_idx on participants (event_id);
+
+    create table if not exists scan_logs (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      event_id uuid not null references events(id) on delete cascade,
+      participant_id uuid references participants(id) on delete set null,
+      participant_name text,
+      qr_token text not null,
+      mode text not null check (mode in ('departure', 'return')),
+      outcome text not null check (outcome in ('verified', 'duplicate', 'unpaid', 'invalid')),
+      message text not null,
+      timestamp timestamptz not null default now()
+    );
+
+    create index if not exists scan_logs_user_id_idx on scan_logs (user_id);
+    create index if not exists scan_logs_event_id_idx on scan_logs (event_id);
+    create index if not exists scan_logs_participant_id_idx on scan_logs (participant_id);
+  `);
+}
