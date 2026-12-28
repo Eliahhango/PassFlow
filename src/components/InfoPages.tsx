@@ -1,6 +1,6 @@
 import { ArrowLeft, QrCode } from 'lucide-react';
 
-export type InfoRoute = '/privacy' | '/terms' | '/cookies' | '/security' | '/help';
+export type InfoRoute = '/how-it-works' | '/privacy' | '/terms' | '/cookies' | '/security' | '/help';
 
 interface InfoPageProps {
   route: InfoRoute;
@@ -9,11 +9,12 @@ interface InfoPageProps {
 }
 
 const INFO_NAV: { path: InfoRoute; label: string }[] = [
+  { path: '/how-it-works', label: 'How It Works' },
+  { path: '/help', label: 'Help & FAQ' },
+  { path: '/security', label: 'Security' },
   { path: '/privacy', label: 'Privacy Policy' },
   { path: '/terms', label: 'Terms of Service' },
   { path: '/cookies', label: 'Cookie Policy' },
-  { path: '/security', label: 'Security' },
-  { path: '/help', label: 'Help & FAQ' },
 ];
 
 export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) {
@@ -90,6 +91,89 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
         {/* Main Content Card */}
         <main className="md:col-span-9">
           <article className="rounded-2xl border border-zinc-200/80 bg-white p-6 sm:p-8">
+            {route === '/how-it-works' && (
+              <div className="space-y-8">
+                <div className="border-b border-zinc-100 pb-5">
+                  <p className="text-xs font-medium text-zinc-400">System Guide</p>
+                  <h1
+                    className="mt-1.5 text-2xl font-medium tracking-[-0.02em] text-zinc-950 sm:text-3xl"
+                    style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+                  >
+                    How PassFlow Works
+                  </h1>
+                  <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+                    A complete step-by-step overview of how event planners and trip organizers
+                    create events, issue verified QR passes, scan at boarding, and track return
+                    journeys.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  {[
+                    {
+                      step: '01',
+                      title: 'Create an Event or Round-Trip',
+                      body: 'Sign in to your private organizer workspace and create a Single-Entry event or a Round-Trip journey. Set the date, departure point, destination, ticket price, capacity, and a custom welcome message that travellers will see on their digital ticket.',
+                    },
+                    {
+                      step: '02',
+                      title: 'Register Travellers & Record Payment',
+                      body: 'Add participants under People and mark whether each person is Paid or Unpaid. PassFlow automatically generates a unique, tamper-evident QR boarding pass and ticket number for every registered traveller.',
+                    },
+                    {
+                      step: '03',
+                      title: 'Share Digital Ticket Links',
+                      body: 'Click Share Link on any participant to send their personal pass via WhatsApp, SMS, or email. Travellers open the link on their phone—no app install or login needed—to view their welcome message, amount paid, and QR code, or save and print it.',
+                    },
+                    {
+                      step: '04',
+                      title: 'Scan Passes at Departure / Check-In',
+                      body: 'Open Scanner on your phone and point the rear camera at each traveller’s QR code. Paid tickets clear immediately with a green confirmation and success chime. Unpaid tickets are blocked, fake or edited QR codes fail verification, and already-scanned tickets trigger an audio warning naming the exact person and original scan time.',
+                    },
+                    {
+                      step: '05',
+                      title: 'Switch to Return Leg on the Way Back',
+                      body: 'For round-trip journeys, switch the scanner toggle to Return Leg before heading back. As travellers scan in again, PassFlow records their return time and updates the Not Yet Returned list so you immediately know if anyone is still missing.',
+                    },
+                    {
+                      step: '06',
+                      title: 'Review Audit Logs & Install as a Mobile App',
+                      body: 'Every verified boarding, duplicate warning, and blocked pass is recorded in the Audit Log for your event. You can also install PassFlow to your phone’s home screen as a Progressive Web App (PWA) for fast access at the gate.',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.step}
+                      className="flex gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-4"
+                    >
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-950 font-mono-code text-xs font-semibold text-white">
+                        {item.step}
+                      </span>
+                      <div>
+                        <h2 className="text-sm font-semibold text-zinc-950">{item.title}</h2>
+                        <p className="mt-1 text-xs leading-relaxed text-zinc-600">{item.body}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-5 py-4">
+                  <div>
+                    <p className="text-sm font-semibold text-zinc-950">Ready to organize a trip?</p>
+                    <p className="text-xs text-zinc-500">
+                      Create an account or open your console to set up your first event.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
+                    className="rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                  >
+                    {isAuthenticated ? 'Open Console' : 'Get Started'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {route === '/privacy' && (
               <div className="space-y-6">
                 <div className="border-b border-zinc-100 pb-5">

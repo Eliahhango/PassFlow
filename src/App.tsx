@@ -270,7 +270,14 @@ export function App() {
     );
   }
 
-  const infoRoutes: InfoRoute[] = ['/privacy', '/terms', '/cookies', '/security', '/help'];
+  const infoRoutes: InfoRoute[] = [
+    '/how-it-works',
+    '/privacy',
+    '/terms',
+    '/cookies',
+    '/security',
+    '/help',
+  ];
   if (infoRoutes.includes(routePath as InfoRoute)) {
     return (
       <InfoPage

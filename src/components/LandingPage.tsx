@@ -103,6 +103,13 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               isDark ? 'text-white/70' : 'text-zinc-600'
             }`}
           >
+            <button
+              type="button"
+              onClick={() => onNavigate('/how-it-works')}
+              className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
+            >
+              How it works
+            </button>
             <a
               href="#workflow"
               className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
@@ -712,6 +719,15 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               <p className={`font-medium ${isDark ? 'text-white/80' : 'text-zinc-800'}`}>
                 Trust &amp; Help
               </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/how-it-works')}
+                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
+                >
+                  How It Works
+                </button>
+              </div>
               <div>
                 <button
                   type="button"
