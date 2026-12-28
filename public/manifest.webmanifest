@@ -4,8 +4,8 @@
   "description": "Modern QR Code Registration, Boarding, Duplicate Detection, and Return Journey Scanner",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#4F46E5",
+  "background_color": "#FAFAFA",
+  "theme_color": "#09090B",
   "orientation": "portrait-primary",
   "icons": [
     {
