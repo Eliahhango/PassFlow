@@ -1,6 +1,118 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, QrCode } from 'lucide-react';
-import { loginDemoUser, loginUser, registerUser, type AuthSession } from '../utils/auth';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, QrCode, X } from 'lucide-react';
+import {
+  loginUser,
+  loginWithGoogleAccount,
+  registerUser,
+  type AuthSession,
+} from '../utils/auth';
+
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
+function GooglePromptModal({
+  onConfirm,
+  onClose,
+}: {
+  onConfirm: (email: string, name: string) => void;
+  onClose: () => void;
+}) {
+  const [gName, setGName] = useState('');
+  const [gEmail, setGEmail] = useState('');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gEmail.trim()) return;
+    onConfirm(gEmail.trim(), gName.trim());
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="animate-enter w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <GoogleIcon />
+            <h2 className="text-sm font-semibold text-zinc-950">Continue with Google</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs text-zinc-500">
+          Enter your Google account details to continue into your PassFlow workspace.
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+          <div>
+            <label htmlFor="google-name" className="block text-xs font-medium text-zinc-700">
+              Your name
+            </label>
+            <input
+              id="google-name"
+              type="text"
+              required
+              value={gName}
+              onChange={(e) => setGName(e.target.value)}
+              placeholder="e.g., Alex Kamau"
+              className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+            />
+          </div>
+          <div>
+            <label htmlFor="google-email" className="block text-xs font-medium text-zinc-700">
+              Google email
+            </label>
+            <input
+              id="google-email"
+              type="email"
+              required
+              value={gEmail}
+              onChange={(e) => setGEmail(e.target.value)}
+              placeholder="you@gmail.com"
+              className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+            />
+          </div>
+          <button
+            type="submit"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 py-2.5 text-xs font-medium text-white hover:bg-zinc-800"
+          >
+            Continue
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 interface AuthPageProps {
   onSuccess: (session: AuthSession) => void;
@@ -90,6 +202,7 @@ export function LoginPage({ onSuccess, onNavigate }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -187,11 +300,22 @@ export function LoginPage({ onSuccess, onNavigate }: AuthPageProps) {
 
         <button
           type="button"
-          onClick={() => onSuccess(loginDemoUser())}
-          className="w-full rounded-lg border border-zinc-200 bg-zinc-50/80 py-2.5 text-xs font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-100"
+          onClick={() => setShowGoogleModal(true)}
+          className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-200 bg-white py-2.5 text-xs font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50"
         >
-          Continue with Demo Account
+          <GoogleIcon />
+          <span>Continue with Google</span>
         </button>
+
+        {showGoogleModal && (
+          <GooglePromptModal
+            onConfirm={(gEmail, gName) => {
+              setShowGoogleModal(false);
+              onSuccess(loginWithGoogleAccount({ email: gEmail, name: gName }));
+            }}
+            onClose={() => setShowGoogleModal(false)}
+          />
+        )}
 
         <p className="mt-6 text-center text-xs text-zinc-500">
           Don&apos;t have an account?{' '}
@@ -214,6 +338,7 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -345,6 +470,31 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </form>
+
+        <div className="my-5 flex items-center gap-3 text-[11px] text-zinc-400">
+          <div className="h-px flex-1 bg-zinc-200/80" />
+          <span>or</span>
+          <div className="h-px flex-1 bg-zinc-200/80" />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowGoogleModal(true)}
+          className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-200 bg-white py-2.5 text-xs font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50"
+        >
+          <GoogleIcon />
+          <span>Continue with Google</span>
+        </button>
+
+        {showGoogleModal && (
+          <GooglePromptModal
+            onConfirm={(gEmail, gName) => {
+              setShowGoogleModal(false);
+              onSuccess(loginWithGoogleAccount({ email: gEmail, name: gName }));
+            }}
+            onClose={() => setShowGoogleModal(false)}
+          />
+        )}
 
         <p className="mt-4 text-center text-[11px] leading-relaxed text-zinc-400">
           By creating an account, you agree to our{' '}

@@ -177,14 +177,31 @@ export function loginUser(input: {
   return { ok: true, session };
 }
 
-export function loginDemoUser(): AuthSession {
+export function loginWithGoogleAccount(input: {
+  email: string;
+  name: string;
+}): AuthSession {
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanName = input.name.trim() || cleanEmail.split('@')[0] || 'Google User';
   const users = loadUsers();
-  const demo = users.find((u) => u.id === DEMO_USER_ID) ?? getDemoAccount();
+  let match = users.find((u) => u.email.toLowerCase() === cleanEmail);
+
+  if (!match) {
+    match = {
+      id: `usr_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      passwordHash: hashPasswordSync(`google-oauth::${cleanEmail}`, cleanEmail),
+      createdAt: new Date().toISOString(),
+    };
+    saveUsers([...users, match]);
+  }
+
   const session: AuthSession = {
-    userId: demo.id,
-    name: demo.name,
-    email: demo.email,
-    organization: demo.organization,
+    userId: match.id,
+    name: match.name,
+    email: match.email,
+    organization: match.organization,
     signedInAt: new Date().toISOString(),
   };
   setActiveSession(session);

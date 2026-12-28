@@ -34,7 +34,6 @@ import type {
 import {
   DEMO_USER_ID,
   getActiveSession,
-  loginDemoUser,
   logoutUser,
   type AuthSession,
 } from './utils/auth';
@@ -125,8 +124,7 @@ export function App() {
   };
 
   const handleTryDemo = () => {
-    const demoSession = loginDemoUser();
-    handleAuthSuccess(demoSession);
+    navigateRoute('/login');
   };
 
   const handleLogout = () => {

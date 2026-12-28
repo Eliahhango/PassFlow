@@ -228,10 +228,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             </button>
             <button
               type="button"
-              onClick={onTryDemo}
+              onClick={() => onNavigate(isAuthenticated ? '/app' : '/login')}
               className="rounded-lg border border-white/25 bg-black/35 px-5 py-2.5 text-sm font-medium text-white backdrop-blur-xs transition hover:border-white/50 hover:bg-black/50"
             >
-              Explore Demo Trip
+              {isAuthenticated ? 'Open Console' : 'Sign in'}
             </button>
           </div>
         </div>
@@ -687,10 +687,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               <div>
                 <button
                   type="button"
-                  onClick={onTryDemo}
+                  onClick={() => onNavigate('/help')}
                   className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
                 >
-                  Demo Trip Console
+                  Help &amp; FAQ
                 </button>
               </div>
             </div>
