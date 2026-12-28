@@ -86,11 +86,11 @@ export function QrPassModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs print:static print:bg-white print:p-8"
       onClick={onClose}
     >
       <div
-        className="animate-enter w-full max-w-sm overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl"
+        className="animate-enter w-full max-w-sm overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl print:shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Boarding Pass Header */}
@@ -117,7 +117,7 @@ export function QrPassModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white print:hidden"
             aria-label="Close pass"
           >
             <X className="h-4 w-4" />
@@ -190,7 +190,7 @@ export function QrPassModal({
           </div>
 
           {/* Share Ticket Link Strip */}
-          <div className="mt-3 flex items-center gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/60 p-2">
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/60 p-2 print:hidden">
             <button
               type="button"
               onClick={handleCopyLink}
@@ -219,7 +219,7 @@ export function QrPassModal({
           </div>
 
           {/* Actions */}
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex gap-2 print:hidden">
             <button
               type="button"
               onClick={handleDownload}

@@ -134,6 +134,11 @@ export function ParticipantsView({
           <h2 className="text-base font-semibold text-zinc-950">Participants</h2>
           <p className="text-xs text-zinc-500">
             {participants.length} registered for {event.name}
+            {event.capacity && participants.length >= event.capacity ? (
+              <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-700 ring-1 ring-inset ring-amber-200/80">
+                Capacity reached ({event.capacity})
+              </span>
+            ) : null}
           </p>
         </div>
         <button
@@ -297,8 +302,20 @@ export function ParticipantsView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-          No participants match your current filter.
+        <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center">
+          <p className="text-sm text-zinc-500">No participants match your current filter.</p>
+          {(search || filter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setFilter('all');
+              }}
+              className="mt-3 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <>

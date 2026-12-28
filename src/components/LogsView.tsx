@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { EventItem, ScanLogEntry } from '../types';
 
@@ -7,7 +8,11 @@ interface LogsViewProps {
   onClearLogs: () => void;
 }
 
+type LogFilter = 'all' | 'verified' | 'duplicate' | 'blocked';
+
 export function LogsView({ event, logs, onClearLogs }: LogsViewProps) {
+  const [filter, setFilter] = useState<LogFilter>('all');
+
   if (!event) {
     return (
       <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
@@ -16,13 +21,27 @@ export function LogsView({ event, logs, onClearLogs }: LogsViewProps) {
     );
   }
 
+  const counts = {
+    all: logs.length,
+    verified: logs.filter((l) => l.outcome === 'verified').length,
+    duplicate: logs.filter((l) => l.outcome === 'duplicate').length,
+    blocked: logs.filter((l) => l.outcome === 'unpaid' || l.outcome === 'invalid').length,
+  };
+
+  const filtered = logs.filter((l) => {
+    if (filter === 'verified') return l.outcome === 'verified';
+    if (filter === 'duplicate') return l.outcome === 'duplicate';
+    if (filter === 'blocked') return l.outcome === 'unpaid' || l.outcome === 'invalid';
+    return true;
+  });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-zinc-950">Scan Audit Log</h2>
           <p className="text-xs text-zinc-500">
-            Verified scans, duplicate alerts, and rejections for {event.name}.
+            Verified scans, duplicate alerts, and blocked passes for {event.name}.
           </p>
         </div>
         {logs.length > 0 && (
@@ -37,14 +56,47 @@ export function LogsView({ event, logs, onClearLogs }: LogsViewProps) {
         )}
       </div>
 
-      {logs.length === 0 ? (
+      {logs.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {(
+            [
+              ['all', 'All'],
+              ['verified', 'Verified'],
+              ['duplicate', 'Duplicate'],
+              ['blocked', 'Blocked'],
+            ] as [LogFilter, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                filter === key
+                  ? 'bg-zinc-950 text-white'
+                  : 'border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+              }`}
+            >
+              <span>{label}</span>
+              <span
+                className={`tabular-nums text-[11px] ${
+                  filter === key ? 'text-zinc-300' : 'text-zinc-400'
+                }`}
+              >
+                {counts[key]}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-          No scan events recorded yet.
+          {logs.length === 0 ? 'No scan events recorded yet.' : 'No scan events match this filter.'}
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white">
           <ul className="divide-y divide-zinc-100">
-            {logs.map((log) => (
+            {filtered.map((log) => (
               <li key={log.id} className="flex items-center justify-between gap-4 px-4 py-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

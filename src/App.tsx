@@ -70,6 +70,12 @@ export function App() {
   const activeEvent: EventItem | null =
     state.events.find((e) => e.id === state.activeEventId) ?? state.events[0] ?? null;
 
+  useEffect(() => {
+    if (activeEvent?.type === 'single-entry' && scanMode === 'return') {
+      setScanMode('departure');
+    }
+  }, [activeEvent?.id, activeEvent?.type, scanMode]);
+
   const eventParticipants = activeEvent
     ? state.participants.filter((p) => p.eventId === activeEvent.id)
     : [];
@@ -462,7 +468,7 @@ export function App() {
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#FAFAFA] text-zinc-950 pb-20 md:flex md:pb-0">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-zinc-200/80 bg-white px-3 py-4 md:flex">
+      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-zinc-200/80 bg-white px-3 py-4 md:flex print:hidden">
         <div>
           {/* Brand */}
           <div className="flex items-center gap-2.5 px-2.5 py-1">
@@ -537,7 +543,7 @@ export function App() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={`flex min-w-0 flex-1 flex-col ${selectedPass ? 'print:hidden' : ''}`}>
         {/* Sticky Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -545,7 +551,25 @@ export function App() {
               <QrCode className="h-3.5 w-3.5" />
             </div>
             <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="truncate font-semibold text-zinc-950">
+              {state.events.length > 1 ? (
+                <select
+                  aria-label="Switch active event"
+                  value={activeEvent?.id ?? ''}
+                  onChange={(e) => setState((prev) => ({ ...prev, activeEventId: e.target.value }))}
+                  className="max-w-[160px] truncate rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold text-zinc-950 outline-none md:hidden"
+                >
+                  {state.events.map((evt) => (
+                    <option key={evt.id} value={evt.id}>
+                      {evt.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              <span
+                className={`truncate font-semibold text-zinc-950 ${
+                  state.events.length > 1 ? 'hidden md:inline' : ''
+                }`}
+              >
                 {activeEvent ? activeEvent.name : 'PassFlow'}
               </span>
               <span className="hidden text-zinc-300 sm:inline">/</span>
@@ -625,7 +649,7 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+      <nav className="fixed right-0 bottom-0 left-0 z-40 grid grid-cols-5 border-t border-zinc-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden print:hidden">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = view === item.id;
