@@ -5,20 +5,19 @@ import {
   LayoutDashboard,
   LogOut,
   QrCode,
-  RotateCcw,
   ScanLine,
   Users,
 } from 'lucide-react';
 import { LoginPage, SignupPage } from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
+import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { LandingPage } from './components/LandingPage';
 import { LogsView } from './components/LogsView';
 import { ParticipantsView } from './components/ParticipantsView';
 import { QrPassModal } from './components/QrPassModal';
 import { ScannerView, type ScanFeedback } from './components/ScannerView';
 import { SelectDropdown } from './components/SelectDropdown';
-import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { AuthRequiredPage, NotFoundPage } from './components/StatusPages';
 import { TravellerTicketView } from './components/TravellerTicketView';
 import type {
@@ -32,9 +31,9 @@ import type {
   SharedTicketData,
 } from './types';
 import {
-  DEMO_USER_ID,
   getActiveSession,
   logoutUser,
+  onAuthChange,
   type AuthSession,
 } from './utils/auth';
 import {
@@ -44,15 +43,20 @@ import {
   generateSigningSecret,
   verifyScannedQrInput,
 } from './utils/cryptoTicket';
-import { playDuplicateSound, playErrorSound, playSuccessSound } from './utils/sound';
 import {
-  createEmptyState,
-  createSeedState,
-  generateId,
-  generateQrToken,
-  loadStateForUser,
-  saveStateForUser,
-} from './utils/storage';
+  clearEventLogsInDb,
+  deleteEventInDb,
+  deleteParticipantInDb,
+  fetchUserWorkspace,
+  insertEventInDb,
+  insertParticipantInDb,
+  insertScanLogInDb,
+  updateEventInDb,
+  updateParticipantPaymentInDb,
+  updateParticipantScanInDb,
+} from './utils/db';
+import { playDuplicateSound, playErrorSound, playSuccessSound } from './utils/sound';
+import { createEmptyState, generateQrToken } from './utils/storage';
 
 function getInitialSharedTicket(): SharedTicketData | null {
   if (typeof window === 'undefined') return null;
@@ -73,11 +77,11 @@ export function App() {
   const [routePath, setRoutePath] = useState<string>(() =>
     typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
   );
-  const [session, setSession] = useState<AuthSession | null>(() => getActiveSession());
-  const [state, setState] = useState<AppState>(() => {
-    const active = getActiveSession();
-    return active ? loadStateForUser(active.userId) : createEmptyState();
-  });
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [state, setState] = useState<AppState>(() => createEmptyState());
   const [view, setView] = useState<AppView>('dashboard');
   const [scanMode, setScanMode] = useState<ScanMode>('departure');
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
@@ -88,6 +92,54 @@ export function App() {
   const [sharedTicket, setSharedTicket] = useState<SharedTicketData | null>(() =>
     getInitialSharedTicket()
   );
+
+  useEffect(() => {
+    let mounted = true;
+    void getActiveSession().then((initial) => {
+      if (!mounted) return;
+      setSession(initial);
+      setAuthReady(true);
+    });
+
+    const unsub = onAuthChange((next) => {
+      if (!mounted) return;
+      setSession(next);
+      setAuthReady(true);
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      setState(createEmptyState());
+      return;
+    }
+
+    let cancelled = false;
+    setWorkspaceLoading(true);
+    setDbError(null);
+    void fetchUserWorkspace(session.userId)
+      .then((loaded) => {
+        if (!cancelled) {
+          setState(loaded);
+          setWorkspaceLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDbError(err instanceof Error ? err.message : 'Unable to load your workspace.');
+          setWorkspaceLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.userId]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -101,12 +153,6 @@ export function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  useEffect(() => {
-    if (session) {
-      saveStateForUser(session.userId, state);
-    }
-  }, [session, state]);
-
   const navigateRoute = (path: string) => {
     const normalized = normalizePath(path);
     if (window.location.pathname !== normalized || window.location.search) {
@@ -118,21 +164,17 @@ export function App() {
 
   const handleAuthSuccess = (nextSession: AuthSession) => {
     setSession(nextSession);
-    setState(loadStateForUser(nextSession.userId));
     setView('dashboard');
     navigateRoute('/app');
   };
 
-  const handleTryDemo = () => {
-    navigateRoute('/login');
-  };
-
   const handleLogout = () => {
-    logoutUser();
-    setSession(null);
-    setState(createEmptyState());
-    setSelectedPass(null);
-    navigateRoute('/');
+    void logoutUser().then(() => {
+      setSession(null);
+      setState(createEmptyState());
+      setSelectedPass(null);
+      navigateRoute('/');
+    });
   };
 
   const activeEvent: EventItem | null =
@@ -217,41 +259,15 @@ export function App() {
     );
   }
 
-  // Public marketing & auth routes
+  // Public marketing, legal & auth routes
   if (routePath === '/') {
     return (
       <LandingPage
         isAuthenticated={Boolean(session)}
         onNavigate={navigateRoute}
-        onTryDemo={handleTryDemo}
+        onTryDemo={() => navigateRoute(session ? '/app' : '/login')}
       />
     );
-  }
-
-  if (routePath === '/login') {
-    if (session) {
-      return (
-        <LandingPage
-          isAuthenticated
-          onNavigate={navigateRoute}
-          onTryDemo={handleTryDemo}
-        />
-      );
-    }
-    return <LoginPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
-  }
-
-  if (routePath === '/signup') {
-    if (session) {
-      return (
-        <LandingPage
-          isAuthenticated
-          onNavigate={navigateRoute}
-          onTryDemo={handleTryDemo}
-        />
-      );
-    }
-    return <SignupPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
   }
 
   const infoRoutes: InfoRoute[] = ['/privacy', '/terms', '/cookies', '/security', '/help'];
@@ -265,8 +281,42 @@ export function App() {
     );
   }
 
+  if (routePath === '/login') {
+    if (session) {
+      return (
+        <LandingPage
+          isAuthenticated
+          onNavigate={navigateRoute}
+          onTryDemo={() => navigateRoute('/app')}
+        />
+      );
+    }
+    return <LoginPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+  }
+
+  if (routePath === '/signup') {
+    if (session) {
+      return (
+        <LandingPage
+          isAuthenticated
+          onNavigate={navigateRoute}
+          onTryDemo={() => navigateRoute('/app')}
+        />
+      );
+    }
+    return <SignupPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+  }
+
   if (routePath !== '/app') {
     return <NotFoundPage onNavigate={navigateRoute} isAuthenticated={Boolean(session)} />;
+  }
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] text-xs text-zinc-500">
+        Loading PassFlow...
+      </div>
+    );
   }
 
   if (!session) {
@@ -279,30 +329,40 @@ export function App() {
   };
 
   const handleCreateEvent = (data: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>) => {
-    const newEvent: EventItem = {
-      ...data,
-      id: generateId('evt'),
-      signingSecret: generateSigningSecret(),
-      createdAt: new Date().toISOString(),
-    };
-    setState((prev) => ({
-      ...prev,
-      events: [newEvent, ...prev.events],
-      activeEventId: newEvent.id,
-    }));
+    const secret = generateSigningSecret();
+    setDbError(null);
+    void insertEventInDb(session.userId, { ...data, signingSecret: secret })
+      .then((created) => {
+        setState((prev) => ({
+          ...prev,
+          events: [created, ...prev.events],
+          activeEventId: created.id,
+        }));
+      })
+      .catch((err) => {
+        setDbError(err instanceof Error ? err.message : 'Failed to create event.');
+      });
   };
 
   const handleUpdateEvent = (
     id: string,
     updates: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>
   ) => {
-    setState((prev) => ({
-      ...prev,
-      events: prev.events.map((evt) => (evt.id === id ? { ...evt, ...updates } : evt)),
-    }));
+    setDbError(null);
+    void updateEventInDb(session.userId, id, updates)
+      .then((updated) => {
+        setState((prev) => ({
+          ...prev,
+          events: prev.events.map((evt) => (evt.id === id ? updated : evt)),
+        }));
+      })
+      .catch((err) => {
+        setDbError(err instanceof Error ? err.message : 'Failed to update event.');
+      });
   };
 
   const handleDeleteEvent = (id: string) => {
+    setDbError(null);
     setState((prev) => {
       const remaining = prev.events.filter((e) => e.id !== id);
       return {
@@ -312,6 +372,9 @@ export function App() {
         scanLogs: prev.scanLogs.filter((l) => l.eventId !== id),
         activeEventId: prev.activeEventId === id ? (remaining[0]?.id ?? null) : prev.activeEventId,
       };
+    });
+    void deleteEventInDb(session.userId, id).catch((err) => {
+      setDbError(err instanceof Error ? err.message : 'Failed to delete event.');
     });
   };
 
@@ -323,7 +386,8 @@ export function App() {
     amountPaid: number;
   }) => {
     if (!activeEvent) return;
-    const id = generateId('pax');
+    setDbError(null);
+    const id = crypto.randomUUID();
     const qrToken = generateQrToken(activeEvent.name);
     const now = new Date();
     const qrPayload = createSignedQrPayload(
@@ -337,7 +401,7 @@ export function App() {
       activeEvent.signingSecret
     );
 
-    const participant: Participant = {
+    void insertParticipantInDb(session.userId, {
       id,
       eventId: activeEvent.id,
       name: data.name,
@@ -347,30 +411,36 @@ export function App() {
       amountPaid: data.amountPaid,
       qrToken,
       qrPayload,
-      createdAt: now.toISOString(),
-      departedAt: null,
-      returnedAt: null,
-    };
-    setState((prev) => ({
-      ...prev,
-      participants: [participant, ...prev.participants],
-    }));
+    })
+      .then((created) => {
+        setState((prev) => ({
+          ...prev,
+          participants: [created, ...prev.participants],
+        }));
+      })
+      .catch((err) => {
+        setDbError(err instanceof Error ? err.message : 'Failed to register participant.');
+      });
   };
 
   const handleTogglePayment = (participantId: string) => {
+    const target = state.participants.find((p) => p.id === participantId);
+    if (!target) return;
+    const nextStatus: PaymentStatus = target.paymentStatus === 'paid' ? 'unpaid' : 'paid';
+    const evt = state.events.find((e) => e.id === target.eventId);
+    const nextAmount = nextStatus === 'paid' ? target.amountPaid || evt?.ticketPrice || 0 : 0;
+
     setState((prev) => ({
       ...prev,
-      participants: prev.participants.map((p) => {
-        if (p.id !== participantId) return p;
-        const nextStatus = p.paymentStatus === 'paid' ? 'unpaid' : 'paid';
-        const evt = prev.events.find((e) => e.id === p.eventId);
-        return {
-          ...p,
-          paymentStatus: nextStatus,
-          amountPaid: nextStatus === 'paid' ? (p.amountPaid || evt?.ticketPrice || 0) : 0,
-        };
-      }),
+      participants: prev.participants.map((p) =>
+        p.id === participantId ? { ...p, paymentStatus: nextStatus, amountPaid: nextAmount } : p
+      ),
     }));
+    void updateParticipantPaymentInDb(session.userId, participantId, nextStatus, nextAmount).catch(
+      (err) => {
+        setDbError(err instanceof Error ? err.message : 'Failed to update payment status.');
+      }
+    );
   };
 
   const handleDeleteParticipant = (participantId: string) => {
@@ -378,6 +448,9 @@ export function App() {
       ...prev,
       participants: prev.participants.filter((p) => p.id !== participantId),
     }));
+    void deleteParticipantInDb(session.userId, participantId).catch((err) => {
+      setDbError(err instanceof Error ? err.message : 'Failed to delete participant.');
+    });
   };
 
   const handleProcessScan = (rawInput: string, mode: ScanMode): ScanFeedback => {
@@ -396,15 +469,17 @@ export function App() {
     }
 
     const recordLog = (entry: Omit<ScanLogEntry, 'id' | 'timestamp'>) => {
+      const tempId = crypto.randomUUID();
       const logItem: ScanLogEntry = {
         ...entry,
-        id: generateId('log'),
+        id: tempId,
         timestamp: nowIso,
       };
       setState((prev) => ({
         ...prev,
         scanLogs: [logItem, ...prev.scanLogs].slice(0, 200),
       }));
+      void insertScanLogInDb(session.userId, { ...entry, timestamp: nowIso }).catch(() => {});
     };
 
     const verification = verifyScannedQrInput(rawInput, activeEvent.signingSecret);
@@ -508,21 +583,19 @@ export function App() {
         participants: prev.participants.map((p) =>
           p.id === match.id ? { ...p, departedAt: nowIso } : p
         ),
-        scanLogs: [
-          {
-            id: generateId('log'),
-            eventId: activeEvent.id,
-            participantId: match.id,
-            participantName: match.name,
-            qrToken: match.qrToken,
-            mode,
-            outcome: 'verified' as const,
-            message: `Departure verified${match.seatOrGroup ? ` (${match.seatOrGroup})` : ''}`,
-            timestamp: nowIso,
-          },
-          ...prev.scanLogs,
-        ].slice(0, 200),
       }));
+      void updateParticipantScanInDb(session.userId, match.id, 'departed_at', nowIso).catch(
+        () => {}
+      );
+      recordLog({
+        eventId: activeEvent.id,
+        participantId: match.id,
+        participantName: match.name,
+        qrToken: match.qrToken,
+        mode,
+        outcome: 'verified',
+        message: `Departure verified${match.seatOrGroup ? ` (${match.seatOrGroup})` : ''}`,
+      });
       return {
         outcome: 'verified',
         title: `Verified — ${match.name}`,
@@ -565,23 +638,19 @@ export function App() {
       participants: prev.participants.map((p) =>
         p.id === match.id ? { ...p, returnedAt: nowIso } : p
       ),
-      scanLogs: [
-        {
-          id: generateId('log'),
-          eventId: activeEvent.id,
-          participantId: match.id,
-          participantName: match.name,
-          qrToken: match.qrToken,
-          mode,
-          outcome: 'verified' as const,
-          message: match.departedAt
-            ? 'Return journey verified'
-            : 'Return verified (no prior departure scan)',
-          timestamp: nowIso,
-        },
-        ...prev.scanLogs,
-      ].slice(0, 200),
     }));
+    void updateParticipantScanInDb(session.userId, match.id, 'returned_at', nowIso).catch(() => {});
+    recordLog({
+      eventId: activeEvent.id,
+      participantId: match.id,
+      participantName: match.name,
+      qrToken: match.qrToken,
+      mode,
+      outcome: 'verified',
+      message: match.departedAt
+        ? 'Return journey verified'
+        : 'Return verified (no prior departure scan)',
+    });
     return {
       outcome: 'verified',
       title: `Return Verified — ${match.name}`,
@@ -667,23 +736,8 @@ export function App() {
           </nav>
         </div>
 
-        {/* Account & Demo Reset */}
-        <div className="space-y-2 border-t border-zinc-100 pt-3">
-          {session.userId === DEMO_USER_ID && (
-            <button
-              type="button"
-              onClick={() => {
-                const seed = createSeedState();
-                setState(seed);
-                setView('dashboard');
-              }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Demo Data
-            </button>
-          )}
-
+        {/* Account Footer */}
+        <div className="border-t border-zinc-100 pt-3">
           <div className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-2.5 py-2">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold text-zinc-900">{session.name}</p>
@@ -765,61 +819,88 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 p-4 sm:p-6">
-          {view === 'dashboard' && (
-            <DashboardView
-              event={activeEvent}
-              participants={eventParticipants}
-              scanLogs={eventLogs}
-              onNavigate={handleNavigate}
-            />
+          {dbError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700"
+            >
+              <span>{dbError}</span>
+              <button
+                type="button"
+                onClick={() => setDbError(null)}
+                className="font-medium underline"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
-          {view === 'events' && (
-            <EventsView
-              events={state.events}
-              participants={state.participants}
-              activeEventId={activeEvent?.id ?? null}
-              onSelectEvent={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
-              onCreateEvent={handleCreateEvent}
-              onUpdateEvent={handleUpdateEvent}
-              onDeleteEvent={handleDeleteEvent}
-            />
-          )}
-          {view === 'participants' && (
-            <ParticipantsView
-              event={activeEvent}
-              participants={eventParticipants}
-              onAddParticipant={handleAddParticipant}
-              onTogglePayment={handleTogglePayment}
-              onDeleteParticipant={handleDeleteParticipant}
-              onViewPass={(p) => setSelectedPass(p)}
-              onBuildShareLink={buildShareLink}
-            />
-          )}
-          {view === 'scanner' && (
-            <ScannerView
-              event={activeEvent}
-              participants={eventParticipants}
-              scanMode={scanMode}
-              soundEnabled={state.soundEnabled}
-              onChangeMode={setScanMode}
-              onToggleSound={() =>
-                setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
-              }
-              onProcessScan={handleProcessScan}
-            />
-          )}
-          {view === 'logs' && (
-            <LogsView
-              event={activeEvent}
-              logs={eventLogs}
-              onClearLogs={() => {
-                if (!activeEvent) return;
-                setState((prev) => ({
-                  ...prev,
-                  scanLogs: prev.scanLogs.filter((l) => l.eventId !== activeEvent.id),
-                }));
-              }}
-            />
+
+          {workspaceLoading ? (
+            <div className="rounded-xl border border-zinc-200/80 bg-white p-10 text-center text-xs text-zinc-500">
+              Syncing your events and passes...
+            </div>
+          ) : (
+            <>
+              {view === 'dashboard' && (
+                <DashboardView
+                  event={activeEvent}
+                  participants={eventParticipants}
+                  scanLogs={eventLogs}
+                  onNavigate={handleNavigate}
+                />
+              )}
+              {view === 'events' && (
+                <EventsView
+                  events={state.events}
+                  participants={state.participants}
+                  activeEventId={activeEvent?.id ?? null}
+                  onSelectEvent={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
+                  onCreateEvent={handleCreateEvent}
+                  onUpdateEvent={handleUpdateEvent}
+                  onDeleteEvent={handleDeleteEvent}
+                />
+              )}
+              {view === 'participants' && (
+                <ParticipantsView
+                  event={activeEvent}
+                  participants={eventParticipants}
+                  onAddParticipant={handleAddParticipant}
+                  onTogglePayment={handleTogglePayment}
+                  onDeleteParticipant={handleDeleteParticipant}
+                  onViewPass={(p) => setSelectedPass(p)}
+                  onBuildShareLink={buildShareLink}
+                />
+              )}
+              {view === 'scanner' && (
+                <ScannerView
+                  event={activeEvent}
+                  participants={eventParticipants}
+                  scanMode={scanMode}
+                  soundEnabled={state.soundEnabled}
+                  onChangeMode={setScanMode}
+                  onToggleSound={() =>
+                    setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+                  }
+                  onProcessScan={handleProcessScan}
+                />
+              )}
+              {view === 'logs' && (
+                <LogsView
+                  event={activeEvent}
+                  logs={eventLogs}
+                  onClearLogs={() => {
+                    if (!activeEvent) return;
+                    setState((prev) => ({
+                      ...prev,
+                      scanLogs: prev.scanLogs.filter((l) => l.eventId !== activeEvent.id),
+                    }));
+                    void clearEventLogsInDb(session.userId, activeEvent.id).catch((err) => {
+                      setDbError(err instanceof Error ? err.message : 'Failed to clear logs.');
+                    });
+                  }}
+                />
+              )}
+            </>
           )}
         </main>
       </div>
