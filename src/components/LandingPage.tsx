@@ -653,7 +653,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           </div>
 
           <div
-            className={`mt-20 grid gap-8 border-t pt-10 text-xs sm:grid-cols-3 ${
+            className={`mt-20 grid gap-8 border-t pt-10 text-xs sm:grid-cols-2 lg:grid-cols-4 ${
               isDark ? 'border-white/[0.08] text-white/50' : 'border-zinc-200 text-zinc-500'
             }`}
           >
@@ -684,11 +684,6 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                   Sign in
                 </button>
               </div>
-            </div>
-            <div className="space-y-2">
-              <p className={`font-medium ${isDark ? 'text-white/80' : 'text-zinc-800'}`}>
-                Quick Access
-              </p>
               <div>
                 <button
                   type="button"
@@ -698,13 +693,58 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                   Demo Trip Console
                 </button>
               </div>
+            </div>
+            <div className="space-y-2">
+              <p className={`font-medium ${isDark ? 'text-white/80' : 'text-zinc-800'}`}>
+                Trust &amp; Help
+              </p>
               <div>
-                <a
-                  href="#workflow"
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/security')}
                   className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
                 >
-                  How it works
-                </a>
+                  Security
+                </button>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/help')}
+                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
+                >
+                  Help &amp; FAQ
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className={`font-medium ${isDark ? 'text-white/80' : 'text-zinc-800'}`}>Legal</p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/privacy')}
+                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
+                >
+                  Privacy Policy
+                </button>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/terms')}
+                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
+                >
+                  Terms of Service
+                </button>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/cookies')}
+                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
+                >
+                  Cookie Policy
+                </button>
               </div>
             </div>
           </div>

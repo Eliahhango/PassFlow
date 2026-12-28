@@ -346,6 +346,26 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
           </button>
         </form>
 
+        <p className="mt-4 text-center text-[11px] leading-relaxed text-zinc-400">
+          By creating an account, you agree to our{' '}
+          <button
+            type="button"
+            onClick={() => onNavigate('/terms')}
+            className="underline hover:text-zinc-700"
+          >
+            Terms of Service
+          </button>{' '}
+          and{' '}
+          <button
+            type="button"
+            onClick={() => onNavigate('/privacy')}
+            className="underline hover:text-zinc-700"
+          >
+            Privacy Policy
+          </button>
+          .
+        </p>
+
         <p className="mt-5 text-center text-xs text-zinc-500">
           Already have an account?{' '}
           <button

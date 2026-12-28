@@ -18,6 +18,7 @@ import { ParticipantsView } from './components/ParticipantsView';
 import { QrPassModal } from './components/QrPassModal';
 import { ScannerView, type ScanFeedback } from './components/ScannerView';
 import { SelectDropdown } from './components/SelectDropdown';
+import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { AuthRequiredPage, NotFoundPage } from './components/StatusPages';
 import { TravellerTicketView } from './components/TravellerTicketView';
 import type {
@@ -253,6 +254,17 @@ export function App() {
       );
     }
     return <SignupPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+  }
+
+  const infoRoutes: InfoRoute[] = ['/privacy', '/terms', '/cookies', '/security', '/help'];
+  if (infoRoutes.includes(routePath as InfoRoute)) {
+    return (
+      <InfoPage
+        route={routePath as InfoRoute}
+        isAuthenticated={Boolean(session)}
+        onNavigate={navigateRoute}
+      />
+    );
   }
 
   if (routePath !== '/app') {
