@@ -45,22 +45,22 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
   const [activePillar, setActivePillar] = useState<PillarKey>('events');
 
   return (
-    <div className="min-h-screen bg-[#121212] text-white/90 selection:bg-white/20 selection:text-white">
+    <div className="min-h-screen bg-[#121212] text-white/90 selection:bg-indigo-400/30 selection:text-white">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#121212]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#121212]/75 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
           <button
             type="button"
             onClick={() => onNavigate('/')}
             className="flex items-center gap-2.5 text-left"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#191919] text-white">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-[#1B1D22] text-white">
               <QrCode className="h-4 w-4" />
             </span>
             <span className="text-[15px] font-medium tracking-tight text-white">PassFlow</span>
           </button>
 
-          <nav className="hidden items-center gap-8 text-[13px] text-white/70 md:flex">
+          <nav className="hidden items-center gap-8 text-[13px] text-white/75 md:flex">
             <a href="#workflow" className="transition hover:text-white">
               Workflow
             </a>
@@ -91,10 +91,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className="inline-flex items-center gap-2 rounded-lg bg-white/95 py-1.5 pr-1.5 pl-3.5 text-[13px] font-medium text-black transition hover:bg-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-white/95 py-1.5 pr-1.5 pl-3.5 text-[13px] font-medium text-[#121212] transition hover:bg-white"
             >
               <span>{isAuthenticated ? 'Open Console' : 'Get started'}</span>
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-[#121212] text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded bg-[#181A20] text-white">
                 <ChevronRight className="h-3.5 w-3.5" />
               </span>
             </button>
@@ -102,16 +102,30 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         </div>
       </header>
 
-      {/* Hero Section */}
+      {/* Atmospheric Hero Section */}
       <section className="relative overflow-hidden border-b border-white/[0.08]">
-        <div className="mx-auto flex min-h-[72vh] max-w-5xl flex-col items-center justify-center px-5 py-24 text-center sm:px-8 sm:py-32">
+        {/* Soft twilight sky + ridge gradient backdrop (never flat black) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 90% 65% at 50% -5%, rgba(79, 102, 156, 0.42) 0%, rgba(36, 48, 72, 0.28) 42%, rgba(18, 18, 18, 0.96) 85%, #121212 100%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#121212] to-transparent"
+        />
+
+        <div className="relative mx-auto flex min-h-[74vh] max-w-5xl flex-col items-center justify-center px-5 py-24 text-center sm:px-8 sm:py-32">
           <h1
             className="max-w-3xl text-4xl font-normal tracking-[-0.03em] text-white/95 sm:text-6xl sm:leading-[1.14]"
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
           >
             Event check-in and trip boarding, verified by QR.
           </h1>
-          <p className="mt-6 max-w-xl text-base leading-relaxed text-white/60 sm:text-lg">
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-slate-300/80 sm:text-lg">
             Register participants, issue tamper-proof digital passes, and manage departure and
             return boarding from any mobile browser.
           </p>
@@ -120,17 +134,17 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 py-2.5 pr-2.5 pl-5 text-sm font-medium text-black transition hover:bg-white"
+              className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 py-2.5 pr-2.5 pl-5 text-sm font-medium text-[#121212] transition hover:bg-white"
             >
               <span>{isAuthenticated ? 'Go to Dashboard' : 'Create free account'}</span>
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-[#121212] text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded bg-[#181A20] text-white">
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
             </button>
             <button
               type="button"
               onClick={onTryDemo}
-              className="rounded-lg border border-[#313131] bg-[#191919] px-5 py-2.5 text-sm font-medium text-white/85 transition hover:border-white/30 hover:text-white"
+              className="rounded-lg border border-white/15 bg-white/[0.06] px-5 py-2.5 text-sm font-medium text-white/90 backdrop-blur-xs transition hover:border-white/30 hover:bg-white/[0.1]"
             >
               Explore Demo Trip
             </button>
@@ -138,7 +152,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         </div>
       </section>
 
-      {/* Interactive 2-Column Product Showcase (Micro1 Pillar Pattern) */}
+      {/* Interactive 2-Column Product Showcase */}
       <section id="workflow" className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
         <div className="mx-auto max-w-2xl text-center">
           <h2
@@ -147,7 +161,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           >
             Built for live boarding gates
           </h2>
-          <p className="mt-4 text-sm leading-relaxed text-white/65 sm:text-base">
+          <p className="mt-4 text-sm leading-relaxed text-slate-300/70 sm:text-base">
             One fast workspace for organizers and one clean ticket link for every traveller.
           </p>
         </div>
@@ -167,7 +181,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                   <div className="flex items-center justify-between gap-4">
                     <span
                       className={`text-xl font-normal tracking-tight sm:text-2xl ${
-                        isActive ? 'text-white' : 'text-white/40 hover:text-white/70'
+                        isActive ? 'text-white' : 'text-white/40 hover:text-white/75'
                       }`}
                       style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
                     >
@@ -175,12 +189,12 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                     </span>
                     <ChevronRight
                       className={`h-5 w-5 transition ${
-                        isActive ? 'text-white' : 'text-white/25'
+                        isActive ? 'text-indigo-300' : 'text-white/25'
                       }`}
                     />
                   </div>
                   {isActive && (
-                    <p className="mt-3 text-sm leading-relaxed text-white/65">
+                    <p className="mt-3 text-sm leading-relaxed text-slate-300/75">
                       {pillar.description}
                     </p>
                   )}
@@ -191,41 +205,41 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
 
           {/* Right Architectural Preview Card */}
           <div className="lg:col-span-7">
-            <div className="border border-[#313131] bg-[#191919] p-6 sm:p-8">
+            <div className="border border-[#2E323B] bg-[#181A1F] p-6 sm:p-8">
               {activePillar === 'events' && (
                 <div className="space-y-5">
                   <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wider text-white/45">
+                      <p className="text-[11px] uppercase tracking-wider text-slate-400">
                         Active Trip
                       </p>
                       <p className="mt-1 text-base font-medium text-white">
                         Lake Naivasha Weekend Trip
                       </p>
                     </div>
-                    <span className="border border-white/15 bg-[#121212] px-2.5 py-1 text-xs text-white/80">
+                    <span className="border border-sky-400/25 bg-sky-400/10 px-2.5 py-1 text-xs text-sky-300">
                       Round-Trip
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-                    <div className="border border-[#2A2A2A] bg-[#121212] p-3">
-                      <p className="text-white/45">Registered</p>
+                    <div className="border border-white/[0.08] bg-[#121418] p-3">
+                      <p className="text-slate-400">Registered</p>
                       <p className="mt-1 text-lg font-medium text-white tabular-nums">32</p>
                     </div>
-                    <div className="border border-[#2A2A2A] bg-[#121212] p-3">
-                      <p className="text-white/45">Paid</p>
+                    <div className="border border-white/[0.08] bg-[#121418] p-3">
+                      <p className="text-slate-400">Paid</p>
                       <p className="mt-1 text-lg font-medium text-emerald-400 tabular-nums">30</p>
                     </div>
-                    <div className="border border-[#2A2A2A] bg-[#121212] p-3">
-                      <p className="text-white/45">Boarded</p>
-                      <p className="mt-1 text-lg font-medium text-white tabular-nums">28</p>
+                    <div className="border border-white/[0.08] bg-[#121418] p-3">
+                      <p className="text-slate-400">Boarded</p>
+                      <p className="mt-1 text-lg font-medium text-indigo-300 tabular-nums">28</p>
                     </div>
-                    <div className="border border-[#2A2A2A] bg-[#121212] p-3">
-                      <p className="text-white/45">Returned</p>
-                      <p className="mt-1 text-lg font-medium text-sky-400 tabular-nums">26</p>
+                    <div className="border border-white/[0.08] bg-[#121418] p-3">
+                      <p className="text-slate-400">Returned</p>
+                      <p className="mt-1 text-lg font-medium text-sky-300 tabular-nums">26</p>
                     </div>
                   </div>
-                  <p className="text-xs text-white/50">
+                  <p className="text-xs text-slate-400">
                     Each organizer account manages its own isolated events, pricing, and live logs.
                   </p>
                 </div>
@@ -235,11 +249,11 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                 <div className="space-y-5">
                   <div className="flex items-start justify-between border-b border-white/[0.08] pb-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wider text-white/45">
+                      <p className="text-[11px] uppercase tracking-wider text-slate-400">
                         Digital Boarding Pass
                       </p>
                       <p className="mt-1 text-base font-medium text-white">Sophia Chen · Seat B1</p>
-                      <p className="mt-0.5 text-xs text-white/50">KES 4,500 · Lake Naivasha Trip</p>
+                      <p className="mt-0.5 text-xs text-slate-400">KES 4,500 · Lake Naivasha Trip</p>
                     </div>
                     <span className="inline-flex items-center gap-1.5 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400">
                       <ShieldCheck className="h-3.5 w-3.5" />
@@ -247,10 +261,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                     </span>
                   </div>
                   <div className="flex items-center gap-5">
-                    <div className="flex h-24 w-24 shrink-0 items-center justify-center border border-[#313131] bg-white p-2 text-black">
+                    <div className="flex h-24 w-24 shrink-0 items-center justify-center border border-white/15 bg-white p-2 text-zinc-950">
                       <QrCode className="h-16 w-16" />
                     </div>
-                    <div className="space-y-2 text-xs text-white/65">
+                    <div className="space-y-2 text-xs text-slate-300/80">
                       <p className="font-mono-code text-white">PF-LAKE-6N2V5Q</p>
                       <p>
                         Signed with HMAC-SHA256 so screenshots or edited codes from outside the
@@ -264,28 +278,28 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               {activePillar === 'scanner' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
-                    <div className="flex items-center gap-2 text-xs font-medium text-white/80">
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
                       <RotateCcw className="h-3.5 w-3.5 text-sky-400" />
                       Return Journey Mode
                     </div>
-                    <span className="font-mono-code text-xs text-white/50">26 / 28 Returned</span>
+                    <span className="font-mono-code text-xs text-slate-400">26 / 28 Returned</span>
                   </div>
-                  <div className="border-l-4 border-emerald-500 bg-[#121212] p-4">
+                  <div className="border-l-4 border-emerald-500 bg-[#121418] p-4">
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                       <p className="text-sm font-medium text-white">
                         Return Verified — Daniel Mwangi
                       </p>
                     </div>
-                    <p className="mt-1 text-xs text-white/55">
+                    <p className="mt-1 text-xs text-slate-400">
                       Checked back in for return journey · Seat A2
                     </p>
                   </div>
-                  <div className="border-l-4 border-amber-500 bg-[#121212] p-4">
+                  <div className="border-l-4 border-amber-500 bg-[#121418] p-4">
                     <p className="text-sm font-medium text-amber-300">
                       Already Checked In — Amara Okafor
                     </p>
-                    <p className="mt-1 text-xs text-white/55">
+                    <p className="mt-1 text-xs text-slate-400">
                       Duplicate scan alert with audio warning · First scanned at 07:32 AM
                     </p>
                   </div>
@@ -296,10 +310,16 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         </div>
       </section>
 
-      {/* Editorial Statement Break */}
-      <section className="border-y border-white/[0.08] bg-[#161616] px-5 py-16 text-center sm:py-20">
+      {/* Atmospheric Editorial Statement Break */}
+      <section
+        className="border-y border-white/[0.08] px-5 py-16 text-center sm:py-20"
+        style={{
+          background:
+            'linear-gradient(135deg, rgba(45, 58, 88, 0.35) 0%, rgba(24, 26, 32, 0.92) 50%, rgba(30, 58, 74, 0.3) 100%)',
+        }}
+      >
         <p
-          className="mx-auto max-w-3xl text-2xl font-normal tracking-[-0.02em] text-white/90 sm:text-4xl"
+          className="mx-auto max-w-3xl text-2xl font-normal tracking-[-0.02em] text-white/95 sm:text-4xl"
           style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
         >
           Every traveller accounted for, from departure to return.
@@ -315,88 +335,118 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           >
             Reliable gate verification
           </h2>
-          <p className="mt-4 text-sm leading-relaxed text-white/65 sm:text-base">
+          <p className="mt-4 text-sm leading-relaxed text-slate-300/70 sm:text-base">
             Designed for fast boarding lines, offline-capable PWA use, and clear non-technical alerts.
           </p>
         </div>
 
         <div className="mt-14 grid gap-5 md:grid-cols-3">
-          <div className="flex flex-col justify-between border border-[#313131] bg-[#191919] p-6">
+          <div className="flex flex-col justify-between border border-[#2E323B] bg-[#181A1F] p-6">
             <div>
               <h3 className="text-xl font-medium text-white">Tamper-Proof QR</h3>
-              <p className="mt-2 text-xs leading-relaxed text-white/60">
+              <p className="mt-2 text-xs leading-relaxed text-slate-400">
                 Each pass carries a signed payload verified at scan time to block fake or edited
                 tickets immediately.
               </p>
               <div className="mt-6 space-y-3 border-t border-white/[0.08] pt-4 text-xs">
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Signed Pass Check</span>
-                  <span className="font-mono-code text-emerald-400">HMAC-256</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Signed Pass Check</span>
+                    <span className="font-mono-code text-emerald-400">100%</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-full bg-emerald-400" />
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Unpaid Ticket Block</span>
-                  <span className="font-mono-code text-white/60">Instant</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Unpaid Ticket Block</span>
+                    <span className="font-mono-code text-indigo-300">Instant</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-4/5 bg-indigo-400" />
+                  </div>
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className="mt-6 w-full border border-[#313131] bg-[#121212] py-2 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="mt-6 w-full border border-white/10 bg-[#121418] py-2 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:text-white"
             >
               Issue passes →
             </button>
           </div>
 
-          <div className="flex flex-col justify-between border border-[#313131] bg-[#191919] p-6">
+          <div className="flex flex-col justify-between border border-[#2E323B] bg-[#181A1F] p-6">
             <div>
               <h3 className="text-xl font-medium text-white">Duplicate Detection</h3>
-              <p className="mt-2 text-xs leading-relaxed text-white/60">
+              <p className="mt-2 text-xs leading-relaxed text-slate-400">
                 Reused tickets trigger an unmistakable warning sound and show the exact person and
                 first scan time.
               </p>
               <div className="mt-6 space-y-3 border-t border-white/[0.08] pt-4 text-xs">
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Audio Alert Tone</span>
-                  <span className="font-mono-code text-amber-400">Offline Ready</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Audio Alert Tone</span>
+                    <span className="font-mono-code text-amber-300">Offline Ready</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-full bg-amber-400" />
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Audit Log Retention</span>
-                  <span className="font-mono-code text-white/60">Per Event</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Audit Log Retention</span>
+                    <span className="font-mono-code text-slate-300">Per Event</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-5/6 bg-slate-400" />
+                  </div>
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={onTryDemo}
-              className="mt-6 w-full border border-[#313131] bg-[#121212] py-2 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="mt-6 w-full border border-white/10 bg-[#121418] py-2 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:text-white"
             >
               Test scanner →
             </button>
           </div>
 
-          <div className="flex flex-col justify-between border border-[#313131] bg-[#191919] p-6">
+          <div className="flex flex-col justify-between border border-[#2E323B] bg-[#181A1F] p-6">
             <div>
               <h3 className="text-xl font-medium text-white">Return Headcount</h3>
-              <p className="mt-2 text-xs leading-relaxed text-white/60">
+              <p className="mt-2 text-xs leading-relaxed text-slate-400">
                 Switch to Return mode on the way back and immediately see who has not yet scanned
                 back onto the bus.
               </p>
               <div className="mt-6 space-y-3 border-t border-white/[0.08] pt-4 text-xs">
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Departure vs Return</span>
-                  <span className="font-mono-code text-sky-400">Separate Legs</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Departure vs Return</span>
+                    <span className="font-mono-code text-sky-300">2 Legs</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-full bg-sky-400" />
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-white/80">
-                  <span>Missing List</span>
-                  <span className="font-mono-code text-white/60">Live</span>
+                <div>
+                  <div className="flex items-center justify-between text-slate-200">
+                    <span>Missing Returnees</span>
+                    <span className="font-mono-code text-slate-300">Live List</span>
+                  </div>
+                  <div className="mt-1.5 h-1 w-full bg-white/[0.07]">
+                    <div className="h-full w-4/5 bg-indigo-400" />
+                  </div>
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className="mt-6 w-full border border-[#313131] bg-[#121212] py-2 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="mt-6 w-full border border-white/10 bg-[#121418] py-2 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:text-white"
             >
               Create trip →
             </button>
@@ -409,7 +459,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         <div className="mx-auto max-w-6xl">
           <div className="text-center">
             <h2
-              className="text-3xl font-normal tracking-[-0.025em] text-white/90 sm:text-5xl"
+              className="text-3xl font-normal tracking-[-0.025em] text-white/95 sm:text-5xl"
               style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
             >
               Ready for your next departure.
@@ -418,17 +468,17 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               <button
                 type="button"
                 onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-                className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 py-2.5 pr-2.5 pl-5 text-sm font-medium text-black transition hover:bg-white"
+                className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 py-2.5 pr-2.5 pl-5 text-sm font-medium text-[#121212] transition hover:bg-white"
               >
                 <span>{isAuthenticated ? 'Open Console' : 'Get started'}</span>
-                <span className="flex h-6 w-6 items-center justify-center rounded bg-[#121212] text-white">
+                <span className="flex h-6 w-6 items-center justify-center rounded bg-[#181A20] text-white">
                   <ChevronRight className="h-3.5 w-3.5" />
                 </span>
               </button>
             </div>
           </div>
 
-          <div className="mt-20 grid gap-8 border-t border-white/[0.08] pt-10 text-xs text-white/55 sm:grid-cols-3">
+          <div className="mt-20 grid gap-8 border-t border-white/[0.08] pt-10 text-xs text-slate-400 sm:grid-cols-3">
             <div>
               <p className="font-semibold text-white">PassFlow</p>
               <p className="mt-2 max-w-xs leading-relaxed">
@@ -437,7 +487,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               </p>
             </div>
             <div className="space-y-2">
-              <p className="font-medium text-white/80">Platform</p>
+              <p className="font-medium text-white/85">Platform</p>
               <div>
                 <button type="button" onClick={() => onNavigate('/signup')} className="hover:text-white">
                   Create account
@@ -450,7 +500,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               </div>
             </div>
             <div className="space-y-2">
-              <p className="font-medium text-white/80">Quick Access</p>
+              <p className="font-medium text-white/85">Quick Access</p>
               <div>
                 <button type="button" onClick={onTryDemo} className="hover:text-white">
                   Demo Trip Console
