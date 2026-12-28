@@ -511,7 +511,7 @@ export function ParticipantsView({
                           <span
                             className={`rounded-md px-2 py-0.5 font-medium ring-1 ring-inset ${
                               p.departedAt
-                                ? 'bg-indigo-50 text-indigo-700 ring-indigo-200/80'
+                                ? 'bg-zinc-100 text-zinc-900 ring-zinc-300/80'
                                 : 'bg-zinc-50 text-zinc-500 ring-zinc-200/80'
                             }`}
                           >

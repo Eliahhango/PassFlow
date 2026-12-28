@@ -146,14 +146,14 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
             <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               {event.type === 'round-trip' ? 'Boarded' : 'Checked In'}
             </p>
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            <span className="h-1.5 w-1.5 rounded-full bg-zinc-900" />
           </div>
           <p className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums">
             {boardedCount}
             <span className="ml-1 text-sm font-normal text-zinc-400">/ {paidCount}</span>
           </p>
           <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-100">
-            <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${boardedPct}%` }} />
+            <div className="h-full rounded-full bg-zinc-950 transition-all" style={{ width: `${boardedPct}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-zinc-500">Departure scans verified</p>
         </div>

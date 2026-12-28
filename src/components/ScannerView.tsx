@@ -232,7 +232,7 @@ export function ScannerView({
       <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-white px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${isReturn ? 'bg-sky-500' : 'bg-indigo-600'}`}
+            className={`h-2 w-2 shrink-0 rounded-full ${isReturn ? 'bg-sky-500' : 'bg-zinc-950'}`}
           />
           <div className="min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
