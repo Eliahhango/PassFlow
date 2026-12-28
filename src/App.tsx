@@ -163,6 +163,16 @@ export function App() {
     }));
   };
 
+  const handleUpdateEvent = (
+    id: string,
+    updates: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      events: prev.events.map((evt) => (evt.id === id ? { ...evt, ...updates } : evt)),
+    }));
+  };
+
   const handleDeleteEvent = (id: string) => {
     setState((prev) => {
       const remaining = prev.events.filter((e) => e.id !== id);
@@ -599,6 +609,7 @@ export function App() {
               activeEventId={activeEvent?.id ?? null}
               onSelectEvent={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
               onCreateEvent={handleCreateEvent}
+              onUpdateEvent={handleUpdateEvent}
               onDeleteEvent={handleDeleteEvent}
             />
           )}
