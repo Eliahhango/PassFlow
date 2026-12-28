@@ -47,9 +47,9 @@ const PILLARS: {
 export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingPageProps) {
   const [activePillar, setActivePillar] = useState<PillarKey>('events');
   const [theme, setTheme] = useState<LandingTheme>(() => {
-    if (typeof window === 'undefined') return 'light';
+    if (typeof window === 'undefined') return 'dark';
     const saved = localStorage.getItem('passflow_landing_theme');
-    return saved === 'dark' ? 'dark' : 'light';
+    return saved === 'light' ? 'light' : 'dark';
   });
 
   const isDark = theme === 'dark';
@@ -186,33 +186,31 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           src={isDark ? '/hero-dark.jpg' : '/hero-light.jpg'}
           alt=""
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ${
-            isDark ? 'opacity-75' : 'opacity-65'
-          }`}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
         />
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute inset-0 ${
             isDark
-              ? 'bg-gradient-to-b from-[#121212]/45 via-[#121212]/35 to-[#121212]'
-              : 'bg-gradient-to-b from-[#FAFAFA]/65 via-[#FAFAFA]/45 to-[#FAFAFA]'
+              ? 'bg-gradient-to-b from-[#121212]/45 via-[#121212]/30 to-[#121212]'
+              : 'bg-gradient-to-b from-slate-950/35 via-slate-950/20 to-[#FAFAFA]'
+          }`}
+        />
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t ${
+            isDark ? 'from-[#121212] to-transparent' : 'from-[#FAFAFA] to-transparent'
           }`}
         />
 
         <div className="relative mx-auto flex min-h-[76vh] max-w-5xl flex-col items-center justify-center px-5 py-24 text-center sm:px-8 sm:py-32">
           <h1
-            className={`max-w-3xl text-4xl font-normal tracking-[-0.03em] sm:text-6xl sm:leading-[1.14] ${
-              isDark ? 'text-white/95' : 'text-zinc-950'
-            }`}
+            className="max-w-3xl text-4xl font-normal tracking-[-0.03em] text-white drop-shadow-xs sm:text-6xl sm:leading-[1.14]"
             style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
           >
             Event check-in and trip boarding, verified by QR.
           </h1>
-          <p
-            className={`mt-6 max-w-xl text-base leading-relaxed sm:text-lg ${
-              isDark ? 'text-white/70' : 'text-zinc-700'
-            }`}
-          >
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-white/85 drop-shadow-xs sm:text-lg">
             Register participants, issue tamper-proof digital passes, and manage departure and
             return boarding from any mobile browser.
           </p>
@@ -221,29 +219,17 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className={`inline-flex items-center gap-2.5 rounded-lg py-2.5 pr-2.5 pl-5 text-sm font-medium transition ${
-                isDark
-                  ? 'bg-white/95 text-[#121212] hover:bg-white'
-                  : 'bg-zinc-950 text-white hover:bg-zinc-800'
-              }`}
+              className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 py-2.5 pr-2.5 pl-5 text-sm font-medium text-[#121212] shadow-sm transition hover:bg-white"
             >
               <span>{isAuthenticated ? 'Go to Dashboard' : 'Create free account'}</span>
-              <span
-                className={`flex h-6 w-6 items-center justify-center rounded ${
-                  isDark ? 'bg-[#121212] text-white' : 'bg-white/15 text-white'
-                }`}
-              >
+              <span className="flex h-6 w-6 items-center justify-center rounded bg-[#121212] text-white">
                 <ArrowRight className="h-3.5 w-3.5" />
               </span>
             </button>
             <button
               type="button"
               onClick={onTryDemo}
-              className={`rounded-lg border px-5 py-2.5 text-sm font-medium backdrop-blur-xs transition ${
-                isDark
-                  ? 'border-white/20 bg-[#121212]/60 text-white/90 hover:border-white/40 hover:bg-[#191919]'
-                  : 'border-zinc-300 bg-white/85 text-zinc-900 hover:border-zinc-400 hover:bg-white'
-              }`}
+              className="rounded-lg border border-white/25 bg-black/35 px-5 py-2.5 text-sm font-medium text-white backdrop-blur-xs transition hover:border-white/50 hover:bg-black/50"
             >
               Explore Demo Trip
             </button>
