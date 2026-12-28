@@ -56,10 +56,10 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
         : 'Pending Payment';
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] px-4 py-8 text-zinc-950 sm:py-12">
+    <div className="min-h-screen bg-[#FAFAFA] px-4 py-8 text-zinc-950 sm:py-12 print:min-h-0 print:bg-white print:p-10">
       <div className="mx-auto max-w-md space-y-4">
         {/* Top Brand & Preview Exit */}
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between px-1 print:hidden">
           <div className="flex items-center gap-2">
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-zinc-950 text-[11px] font-bold text-white">
               PF
@@ -80,7 +80,7 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
         </div>
 
         {/* Main Ticket Card */}
-        <div className="animate-enter overflow-hidden rounded-2xl border border-zinc-200/90 bg-white shadow-sm">
+        <div className="animate-enter overflow-hidden rounded-2xl border border-zinc-200/90 bg-white shadow-sm print:shadow-none">
           {/* Dark Editorial Header */}
           <div className="bg-zinc-950 px-6 py-5 text-white">
             <div className="flex items-center justify-between gap-2">
