@@ -608,7 +608,12 @@ export function App() {
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-950 text-white">
               <QrCode className="h-4 w-4" />
             </div>
-            <span className="text-[14px] font-semibold tracking-tight text-zinc-950">PassFlow</span>
+            <span
+              className="text-[15px] font-medium tracking-tight text-zinc-950"
+              style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+            >
+              PassFlow
+            </span>
           </button>
 
           {/* Quick Event Switcher */}
@@ -640,11 +645,11 @@ export function App() {
                   onClick={() => handleNavigate(item.id)}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition ${
                     active
-                      ? 'bg-zinc-100 font-semibold text-zinc-950'
-                      : 'font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
+                      ? 'bg-zinc-950 font-medium text-white shadow-2xs'
+                      : 'font-medium text-zinc-600 hover:bg-zinc-100/80 hover:text-zinc-950'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 ${active ? 'text-zinc-950' : 'text-zinc-400'}`} />
+                  <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-zinc-400'}`} />
                   {item.label}
                 </button>
               );

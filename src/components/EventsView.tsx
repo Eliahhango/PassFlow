@@ -137,7 +137,12 @@ export function EventsView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-zinc-950">Events &amp; Trips</h2>
+          <h2
+            className="text-lg font-medium tracking-[-0.015em] text-zinc-950"
+            style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+          >
+            Events &amp; Trips
+          </h2>
           <p className="text-xs text-zinc-500">
             Click any event to view full details or edit its information.
           </p>

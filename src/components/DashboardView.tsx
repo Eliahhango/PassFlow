@@ -69,7 +69,10 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
               {event.type === 'round-trip' && event.destination ? ` → ${event.destination}` : ''}
             </span>
           </div>
-          <h2 className="mt-2 truncate text-lg font-semibold tracking-tight text-zinc-950">
+          <h2
+            className="mt-2.5 truncate text-xl font-medium tracking-[-0.02em] text-zinc-950 sm:text-2xl"
+            style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+          >
             {event.name}
           </h2>
           {event.notes && <p className="mt-0.5 text-xs text-zinc-500">{event.notes}</p>}

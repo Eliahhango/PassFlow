@@ -709,10 +709,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             </div>
           </div>
 
-          <div className="mt-12 select-none overflow-hidden text-center">
+          <div className="mt-12 select-none pt-2 pb-4 text-center">
             <p
-              className={`text-[18vw] font-semibold leading-none tracking-[-0.04em] sm:text-[130px] ${
-                isDark ? 'text-white/[0.04]' : 'text-zinc-950/[0.04]'
+              className={`text-[15vw] font-medium leading-[1.15] tracking-[-0.04em] sm:text-[120px] ${
+                isDark ? 'text-white/[0.05]' : 'text-zinc-950/[0.05]'
               }`}
               style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
             >

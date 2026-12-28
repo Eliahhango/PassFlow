@@ -136,7 +136,12 @@ export function ParticipantsView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-zinc-950">Participants</h2>
+          <h2
+            className="text-lg font-medium tracking-[-0.015em] text-zinc-950"
+            style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+          >
+            Participants
+          </h2>
           <p className="text-xs text-zinc-500">
             {participants.length} registered for {event.name}
             {event.capacity && participants.length >= event.capacity ? (
