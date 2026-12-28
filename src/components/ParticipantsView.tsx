@@ -61,11 +61,16 @@ export function ParticipantsView({
 
   const handleShareLink = async (p: Participant) => {
     const url = onBuildShareLink(p);
+    const priceNote =
+      p.paymentStatus === 'paid' && p.amountPaid > 0
+        ? ` (${event.currency} ${p.amountPaid.toLocaleString()} PAID)`
+        : '';
+    const seatNote = p.seatOrGroup ? ` · ${p.seatOrGroup}` : '';
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `${event.name} — Ticket for ${p.name}`,
-          text: `Here is your digital boarding pass for ${event.name}.`,
+          title: `${p.name}'s Ticket — ${event.name}`,
+          text: `Your digital boarding pass for ${event.name}${seatNote}${priceNote}. Open to view your QR ticket:`,
           url,
         });
       } else {

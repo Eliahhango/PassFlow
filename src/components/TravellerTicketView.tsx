@@ -19,6 +19,35 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
+    const title = `${ticket.participantName}'s Ticket — ${ticket.eventName}`;
+    const priceLabel =
+      ticket.amountPaid > 0
+        ? `${ticket.currency} ${ticket.amountPaid.toLocaleString()} (${ticket.paymentStatus.toUpperCase()})`
+        : ticket.paymentStatus === 'paid'
+          ? 'PAID'
+          : 'UNPAID';
+    const desc = `${ticket.date} at ${ticket.time} · ${ticket.origin}${
+      ticket.eventType === 'round-trip' && ticket.destination ? ` → ${ticket.destination}` : ''
+    } · ${priceLabel}`;
+
+    document.title = title;
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', content);
+    };
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', desc);
+    setMeta('meta[property="og:image"]', '/og-ticket.png');
+    setMeta('meta[name="twitter:title"]', title);
+    setMeta('meta[name="twitter:description"]', desc);
+    setMeta('meta[name="twitter:image"]', '/og-ticket.png');
+
+    return () => {
+      document.title = 'PassFlow — QR Event & Trip Check-In';
+    };
+  }, [ticket]);
+
+  useEffect(() => {
     let cancelled = false;
     QRCode.toDataURL(ticket.qrPayload, {
       width: 360,
