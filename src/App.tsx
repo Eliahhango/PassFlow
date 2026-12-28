@@ -869,6 +869,7 @@ export function App() {
                   onDeleteParticipant={handleDeleteParticipant}
                   onViewPass={(p) => setSelectedPass(p)}
                   onBuildShareLink={buildShareLink}
+                  onGoToEvents={() => handleNavigate('events')}
                 />
               )}
               {view === 'scanner' && (
@@ -882,6 +883,7 @@ export function App() {
                     setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
                   }
                   onProcessScan={handleProcessScan}
+                  onGoToEvents={() => handleNavigate('events')}
                 />
               )}
               {view === 'logs' && (
@@ -898,6 +900,8 @@ export function App() {
                       setDbError(err instanceof Error ? err.message : 'Failed to clear logs.');
                     });
                   }}
+                  onGoToEvents={() => handleNavigate('events')}
+                  onOpenScanner={() => handleNavigate('scanner')}
                 />
               )}
             </>

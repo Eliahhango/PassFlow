@@ -1,14 +1,15 @@
 import {
   ArrowDownLeft,
-  ArrowRight,
   ArrowUpRight,
   Calendar,
+  CalendarRange,
   CheckCircle2,
   MapPin,
   RotateCcw,
   ScanLine,
 } from 'lucide-react';
 import type { AppView, EventItem, Participant, ScanLogEntry, ScanMode } from '../types';
+import { EmptyState } from './EmptyState';
 
 interface DashboardViewProps {
   event: EventItem | null;
@@ -20,20 +21,30 @@ interface DashboardViewProps {
 export function DashboardView({ event, participants, scanLogs, onNavigate }: DashboardViewProps) {
   if (!event) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
-        <h2 className="text-base font-semibold text-zinc-950">No active event or trip</h2>
-        <p className="mt-1 max-w-sm text-sm text-zinc-500">
-          Create your first event or trip to register participants and issue unique QR passes.
-        </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('events')}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
-        >
-          Create Event
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </div>
+      <EmptyState
+        icon={<CalendarRange className="h-5 w-5" />}
+        title="Welcome to PassFlow"
+        description="Create your first event or round-trip journey to start registering travellers, issuing verified QR passes, and tracking boarding."
+        actionLabel="Create First Event"
+        onAction={() => onNavigate('events')}
+      >
+        <div className="mt-7 grid gap-2.5 text-left sm:grid-cols-3">
+          {[
+            ['01', 'Create Event', 'Set route, date, price & welcome note'],
+            ['02', 'Issue Passes', 'Register people & share QR links'],
+            ['03', 'Scan Gate', 'Verify boarding & return leg'],
+          ].map(([step, heading, sub]) => (
+            <div
+              key={step}
+              className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 p-3"
+            >
+              <p className="font-mono-code text-[10px] font-semibold text-zinc-400">{step}</p>
+              <p className="mt-1 text-xs font-semibold text-zinc-900">{heading}</p>
+              <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">{sub}</p>
+            </div>
+          ))}
+        </div>
+      </EmptyState>
     );
   }
 

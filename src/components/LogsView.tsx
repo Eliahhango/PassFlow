@@ -1,23 +1,36 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { CalendarRange, ClipboardList, Trash2 } from 'lucide-react';
 import type { EventItem, ScanLogEntry } from '../types';
+import { EmptyState } from './EmptyState';
 
 interface LogsViewProps {
   event: EventItem | null;
   logs: ScanLogEntry[];
   onClearLogs: () => void;
+  onGoToEvents: () => void;
+  onOpenScanner: () => void;
 }
 
 type LogFilter = 'all' | 'verified' | 'duplicate' | 'blocked';
 
-export function LogsView({ event, logs, onClearLogs }: LogsViewProps) {
+export function LogsView({
+  event,
+  logs,
+  onClearLogs,
+  onGoToEvents,
+  onOpenScanner,
+}: LogsViewProps) {
   const [filter, setFilter] = useState<LogFilter>('all');
 
   if (!event) {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-        Select an event to view its scan audit log.
-      </div>
+      <EmptyState
+        icon={<CalendarRange className="h-5 w-5" />}
+        title="No event selected"
+        description="Create or select an event to review its departure, return, duplicate, and blocked scan history."
+        actionLabel="Go to Events"
+        onAction={onGoToEvents}
+      />
     );
   }
 
@@ -95,9 +108,23 @@ export function LogsView({ event, logs, onClearLogs }: LogsViewProps) {
       )}
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-          {logs.length === 0 ? 'No scan events recorded yet.' : 'No scan events match this filter.'}
-        </div>
+        logs.length === 0 ? (
+          <EmptyState
+            icon={<ClipboardList className="h-5 w-5" />}
+            title="No scans recorded yet"
+            description="Every boarding verification, duplicate alert, and blocked ticket attempt will appear here in real time."
+            actionLabel="Open Scanner"
+            onAction={onOpenScanner}
+          />
+        ) : (
+          <EmptyState
+            icon={<ClipboardList className="h-5 w-5" />}
+            title="No matching scan logs"
+            description="No scan events match your current filter."
+            actionLabel="Show all logs"
+            onAction={() => setFilter('all')}
+          />
+        )
       ) : (
         <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white">
           <ul className="divide-y divide-zinc-100">

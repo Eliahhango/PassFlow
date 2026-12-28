@@ -1,6 +1,18 @@
 import { useState } from 'react';
-import { Check, Copy, Plus, QrCode, Search, Share2, Trash2, UserPlus } from 'lucide-react';
+import {
+  CalendarRange,
+  Check,
+  Copy,
+  Plus,
+  QrCode,
+  Search,
+  Share2,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import type { EventItem, Participant, PaymentStatus } from '../types';
+import { EmptyState } from './EmptyState';
 
 interface ParticipantsViewProps {
   event: EventItem | null;
@@ -16,6 +28,7 @@ interface ParticipantsViewProps {
   onDeleteParticipant: (id: string) => void;
   onViewPass: (participant: Participant) => void;
   onBuildShareLink: (participant: Participant) => string;
+  onGoToEvents: () => void;
 }
 
 type FilterKey = 'all' | 'paid' | 'unpaid' | 'boarded' | 'missing-return';
@@ -28,6 +41,7 @@ export function ParticipantsView({
   onDeleteParticipant,
   onViewPass,
   onBuildShareLink,
+  onGoToEvents,
 }: ParticipantsViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
@@ -43,9 +57,13 @@ export function ParticipantsView({
 
   if (!event) {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-        Select or create an event first to register participants.
-      </div>
+      <EmptyState
+        icon={<CalendarRange className="h-5 w-5" />}
+        title="Create an event first"
+        description="Once you set up an event or trip, you can register participants here, record payments, and share unique QR ticket links."
+        actionLabel="Go to Events"
+        onAction={onGoToEvents}
+      />
     );
   }
 
@@ -312,21 +330,29 @@ export function ParticipantsView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center">
-          <p className="text-sm text-zinc-500">No participants match your current filter.</p>
-          {(search || filter !== 'all') && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setFilter('all');
-              }}
-              className="mt-3 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+        participants.length === 0 ? (
+          <EmptyState
+            icon={<Users className="h-5 w-5" />}
+            title={`No travellers registered for ${event.name}`}
+            description="Add your first participant to generate a verified QR boarding pass and shareable ticket link."
+            actionLabel="Register First Traveller"
+            onAction={() => {
+              setAmountPaid(String(event.ticketPrice ?? 0));
+              setShowAdd(true);
+            }}
+          />
+        ) : (
+          <EmptyState
+            icon={<Search className="h-5 w-5" />}
+            title="No matching participants"
+            description="Try adjusting your search or status filter to see registered travellers."
+            actionLabel="Clear filters"
+            onAction={() => {
+              setSearch('');
+              setFilter('all');
+            }}
+          />
+        )
       ) : (
         <>
           {/* Mobile Card List */}

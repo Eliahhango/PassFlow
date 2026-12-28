@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   AlertTriangle,
+  CalendarRange,
   Camera,
   CameraOff,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { EventItem, Participant, ScanMode, ScanOutcome } from '../types';
 import { unlockAudio } from '../utils/sound';
+import { EmptyState } from './EmptyState';
 
 export interface ScanFeedback {
   outcome: ScanOutcome;
@@ -31,6 +33,7 @@ interface ScannerViewProps {
   onChangeMode: (mode: ScanMode) => void;
   onToggleSound: () => void;
   onProcessScan: (token: string, mode: ScanMode) => ScanFeedback;
+  onGoToEvents: () => void;
 }
 
 const SCANNER_ELEMENT_ID = 'passflow-qr-reader';
@@ -43,6 +46,7 @@ export function ScannerView({
   onChangeMode,
   onToggleSound,
   onProcessScan,
+  onGoToEvents,
 }: ScannerViewProps) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -149,9 +153,13 @@ export function ScannerView({
 
   if (!event) {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500">
-        Select or create an event first before launching the scanner.
-      </div>
+      <EmptyState
+        icon={<CalendarRange className="h-5 w-5" />}
+        title="No active event to scan"
+        description="Create or select an event first so the gate scanner knows which participant list and security key to verify against."
+        actionLabel="Go to Events"
+        onAction={onGoToEvents}
+      />
     );
   }
 
