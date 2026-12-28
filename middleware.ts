@@ -73,7 +73,7 @@ export default async function middleware(request: Request): Promise<Response | u
   const description = escapeHtml(
     `${seatText}${ticket.date ?? ''} at ${ticket.time ?? ''} · ${route} · ${priceText}. Tap to open your verified QR pass.`
   );
-  const imageUrl = escapeHtml(`${url.origin}/og-ticket.png`);
+  const imageUrl = escapeHtml(`${url.origin}/og-ticket.jpg`);
 
   html = html
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${title}</title>`)

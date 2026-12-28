@@ -37,10 +37,10 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
     };
     setMeta('meta[property="og:title"]', title);
     setMeta('meta[property="og:description"]', desc);
-    setMeta('meta[property="og:image"]', '/og-ticket.png');
+    setMeta('meta[property="og:image"]', '/og-ticket.jpg');
     setMeta('meta[name="twitter:title"]', title);
     setMeta('meta[name="twitter:description"]', desc);
-    setMeta('meta[name="twitter:image"]', '/og-ticket.png');
+    setMeta('meta[name="twitter:image"]', '/og-ticket.jpg');
 
     return () => {
       document.title = 'PassFlow — QR Event & Trip Check-In';
