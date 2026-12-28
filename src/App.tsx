@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   CalendarRange,
-  ChevronDown,
   ClipboardList,
   LayoutDashboard,
   QrCode,
@@ -9,6 +8,7 @@ import {
   ScanLine,
   Users,
 } from 'lucide-react';
+import { SelectDropdown } from './components/SelectDropdown';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
 import { LogsView } from './components/LogsView';
@@ -481,24 +481,17 @@ export function App() {
           {/* Quick Event Switcher */}
           {state.events.length > 0 && (
             <div className="mt-4 px-1">
-              <label htmlFor="sidebar-event-select" className="sr-only">
-                Active Event
-              </label>
-              <div className="relative">
-                <select
-                  id="sidebar-event-select"
-                  value={activeEvent?.id ?? ''}
-                  onChange={(e) => setState((prev) => ({ ...prev, activeEventId: e.target.value }))}
-                  className="w-full appearance-none truncate rounded-lg border border-zinc-200 bg-zinc-50/70 py-1.5 pr-7 pl-2.5 text-xs font-medium text-zinc-800 outline-none transition hover:border-zinc-300 focus:border-zinc-400"
-                >
-                  {state.events.map((evt) => (
-                    <option key={evt.id} value={evt.id}>
-                      {evt.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-              </div>
+              <SelectDropdown
+                ariaLabel="Active Event"
+                variant="subtle"
+                value={activeEvent?.id ?? ''}
+                onChange={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
+                options={state.events.map((evt) => ({
+                  value: evt.id,
+                  label: evt.name,
+                  hint: evt.type === 'round-trip' ? 'Round-Trip' : 'Single-Entry',
+                }))}
+              />
             </div>
           )}
 
@@ -552,18 +545,19 @@ export function App() {
             </div>
             <div className="flex min-w-0 items-center gap-2 text-sm">
               {state.events.length > 1 ? (
-                <select
-                  aria-label="Switch active event"
+                <SelectDropdown
+                  ariaLabel="Switch active event"
+                  variant="subtle"
+                  className="w-[165px] md:hidden"
+                  menuClassName="w-56"
                   value={activeEvent?.id ?? ''}
-                  onChange={(e) => setState((prev) => ({ ...prev, activeEventId: e.target.value }))}
-                  className="max-w-[160px] truncate rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold text-zinc-950 outline-none md:hidden"
-                >
-                  {state.events.map((evt) => (
-                    <option key={evt.id} value={evt.id}>
-                      {evt.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(id) => setState((prev) => ({ ...prev, activeEventId: id }))}
+                  options={state.events.map((evt) => ({
+                    value: evt.id,
+                    label: evt.name,
+                    hint: evt.type === 'round-trip' ? 'Round-Trip' : 'Single-Entry',
+                  }))}
+                />
               ) : null}
               <span
                 className={`truncate font-semibold text-zinc-950 ${

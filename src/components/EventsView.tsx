@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Calendar, Check, MapPin, Plus, Tag, Trash2, Users } from 'lucide-react';
 import type { EventItem, EventType, Participant } from '../types';
+import { SelectDropdown } from './SelectDropdown';
 
 interface EventsViewProps {
   events: EventItem[];
@@ -171,16 +172,19 @@ export function EventsView({
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block text-xs font-medium text-zinc-700">Currency</label>
-                <select
+                <SelectDropdown
+                  ariaLabel="Currency"
+                  className="mt-1"
+                  menuClassName="w-44"
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-zinc-400"
-                >
-                  <option value="KES">KES</option>
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="GBP">GBP</option>
-                </select>
+                  onChange={setCurrency}
+                  options={[
+                    { value: 'KES', label: 'KES', hint: 'Kenyan Shilling' },
+                    { value: 'USD', label: 'USD', hint: 'US Dollar' },
+                    { value: 'EUR', label: 'EUR', hint: 'Euro' },
+                    { value: 'GBP', label: 'GBP', hint: 'British Pound' },
+                  ]}
+                />
               </div>
               <div className="col-span-2">
                 <label className="block text-xs font-medium text-zinc-700">Ticket Price</label>
