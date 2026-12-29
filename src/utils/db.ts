@@ -152,24 +152,59 @@ export async function deleteEventInDb(_userId: string, eventId: string): Promise
   await apiFetch(`/api/events/${eventId}`, { method: 'DELETE' });
 }
 
+export interface NewParticipantInput {
+  id: string;
+  eventId: string;
+  name: string;
+  phone: string;
+  seatOrGroup: string;
+  paymentStatus: PaymentStatus;
+  amountPaid: number;
+  qrToken: string;
+  qrPayload: string;
+}
+
 export async function insertParticipantInDb(
   _userId: string,
-  data: {
-    id: string;
-    eventId: string;
-    name: string;
-    phone: string;
-    seatOrGroup: string;
-    paymentStatus: PaymentStatus;
-    amountPaid: number;
-    qrToken: string;
-    qrPayload: string;
-  }
+  data: NewParticipantInput
 ): Promise<Participant> {
   const res = await apiFetch<{ participant: ParticipantRow }>('/api/participants', {
     method: 'POST',
     body: JSON.stringify(data),
   });
+  return mapParticipantRow(res.participant);
+}
+
+export async function bulkInsertParticipantsInDb(
+  _userId: string,
+  eventId: string,
+  items: Omit<NewParticipantInput, 'eventId'>[]
+): Promise<Participant[]> {
+  const res = await apiFetch<{ participants: ParticipantRow[] }>('/api/participants/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ eventId, items }),
+  });
+  return res.participants.map(mapParticipantRow);
+}
+
+export async function updateParticipantInDb(
+  _userId: string,
+  participantId: string,
+  updates: {
+    name: string;
+    phone: string;
+    seatOrGroup: string;
+    paymentStatus: PaymentStatus;
+    amountPaid: number;
+  }
+): Promise<Participant> {
+  const res = await apiFetch<{ participant: ParticipantRow }>(
+    `/api/participants/${participantId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }
+  );
   return mapParticipantRow(res.participant);
 }
 

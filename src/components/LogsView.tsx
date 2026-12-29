@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarRange, ClipboardList, Trash2 } from 'lucide-react';
+import { CalendarRange, ClipboardList, Download, Trash2 } from 'lucide-react';
 import type { EventItem, ScanLogEntry } from '../types';
 import { EmptyState } from './EmptyState';
 
@@ -63,14 +63,43 @@ export function LogsView({
           </p>
         </div>
         {logs.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearLogs}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Logs
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const headers = ['Time', 'Mode', 'Outcome', 'Participant', 'Ticket #', 'Message'];
+                const esc = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+                const rows = logs.map((l) => [
+                  esc(new Date(l.timestamp).toLocaleString()),
+                  esc(l.mode),
+                  esc(l.outcome),
+                  esc(l.participantName ?? ''),
+                  esc(l.qrToken),
+                  esc(l.message),
+                ]);
+                const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `${event.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-scan-logs.csv`;
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={onClearLogs}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear Logs
+            </button>
+          </div>
         )}
       </div>
 

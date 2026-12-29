@@ -2,19 +2,22 @@ import { useEffect, useState } from 'react';
 import {
   CalendarRange,
   ClipboardList,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   QrCode,
+  RefreshCw,
   ScanLine,
   Users,
 } from 'lucide-react';
+import { AccountModal } from './components/AccountModal';
 import { LoginPage, SignupPage } from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
 import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { LandingPage } from './components/LandingPage';
 import { LogsView } from './components/LogsView';
-import { ParticipantsView } from './components/ParticipantsView';
+import { ParticipantsView, type ParticipantDraft } from './components/ParticipantsView';
 import { QrPassModal } from './components/QrPassModal';
 import { ScannerView, type ScanFeedback } from './components/ScannerView';
 import { SelectDropdown } from './components/SelectDropdown';
@@ -43,6 +46,7 @@ import {
   verifyScannedQrInput,
 } from './utils/cryptoTicket';
 import {
+  bulkInsertParticipantsInDb,
   clearEventLogsInDb,
   deleteEventInDb,
   deleteParticipantInDb,
@@ -52,9 +56,11 @@ import {
   insertParticipantInDb,
   insertScanLogInDb,
   updateEventInDb,
+  updateParticipantInDb,
   updateParticipantPaymentInDb,
   updateParticipantScanInDb,
 } from './utils/db';
+import { enqueueOfflineOp, flushOfflineQueue, loadOfflineQueue } from './utils/offlineQueue';
 import { playDuplicateSound, playErrorSound, playSuccessSound } from './utils/sound';
 import { createEmptyState, generateQrToken } from './utils/storage';
 
@@ -85,6 +91,8 @@ export function App() {
   const [view, setView] = useState<AppView>('dashboard');
   const [scanMode, setScanMode] = useState<ScanMode>('departure');
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [hasTicketParam, setHasTicketParam] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -151,7 +159,13 @@ export function App() {
     let cancelled = false;
     setWorkspaceLoading(true);
     setDbError(null);
-    void fetchUserWorkspace(session.userId)
+    setOfflinePendingCount(loadOfflineQueue(session.userId).length);
+
+    void flushOfflineQueue(session.userId)
+      .then((remaining) => {
+        if (!cancelled) setOfflinePendingCount(remaining);
+        return fetchUserWorkspace(session.userId);
+      })
       .then((loaded) => {
         if (!cancelled) {
           setState(loaded);
@@ -165,8 +179,16 @@ export function App() {
         }
       });
 
+    const handleOnline = () => {
+      void flushOfflineQueue(session.userId).then((remaining) => {
+        if (!cancelled) setOfflinePendingCount(remaining);
+      });
+    };
+    window.addEventListener('online', handleOnline);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnline);
     };
   }, [session?.userId]);
 
@@ -420,13 +442,7 @@ export function App() {
     });
   };
 
-  const handleAddParticipant = (data: {
-    name: string;
-    phone: string;
-    seatOrGroup: string;
-    paymentStatus: PaymentStatus;
-    amountPaid: number;
-  }) => {
+  const handleAddParticipant = (data: ParticipantDraft) => {
     if (!activeEvent) return;
     setDbError(null);
     const id = crypto.randomUUID();
@@ -462,6 +478,55 @@ export function App() {
       })
       .catch((err) => {
         setDbError(err instanceof Error ? err.message : 'Failed to register participant.');
+      });
+  };
+
+  const handleBulkImportParticipants = (items: ParticipantDraft[]) => {
+    if (!activeEvent || items.length === 0) return;
+    setDbError(null);
+    const iat = Math.floor(Date.now() / 1000);
+    const prepared = items.map((item) => {
+      const id = crypto.randomUUID();
+      const qrToken = generateQrToken(activeEvent.name);
+      const qrPayload = createSignedQrPayload(
+        { t: qrToken, e: activeEvent.id, p: id, n: item.name, iat },
+        activeEvent.signingSecret
+      );
+      return {
+        id,
+        name: item.name,
+        phone: item.phone,
+        seatOrGroup: item.seatOrGroup,
+        paymentStatus: item.paymentStatus,
+        amountPaid: item.amountPaid,
+        qrToken,
+        qrPayload,
+      };
+    });
+
+    void bulkInsertParticipantsInDb(session.userId, activeEvent.id, prepared)
+      .then((createdList) => {
+        setState((prev) => ({
+          ...prev,
+          participants: [...createdList, ...prev.participants],
+        }));
+      })
+      .catch((err) => {
+        setDbError(err instanceof Error ? err.message : 'Bulk CSV import failed.');
+      });
+  };
+
+  const handleUpdateParticipant = (participantId: string, data: ParticipantDraft) => {
+    setDbError(null);
+    void updateParticipantInDb(session.userId, participantId, data)
+      .then((updated) => {
+        setState((prev) => ({
+          ...prev,
+          participants: prev.participants.map((p) => (p.id === participantId ? updated : p)),
+        }));
+      })
+      .catch((err) => {
+        setDbError(err instanceof Error ? err.message : 'Failed to update participant.');
       });
   };
 
@@ -521,7 +586,13 @@ export function App() {
         ...prev,
         scanLogs: [logItem, ...prev.scanLogs].slice(0, 200),
       }));
-      void insertScanLogInDb(session.userId, { ...entry, timestamp: nowIso }).catch(() => {});
+      void insertScanLogInDb(session.userId, { ...entry, timestamp: nowIso }).catch(() => {
+        const count = enqueueOfflineOp(session.userId, {
+          kind: 'log',
+          entry: { ...entry, timestamp: nowIso },
+        });
+        setOfflinePendingCount(count);
+      });
     };
 
     const verification = verifyScannedQrInput(rawInput, activeEvent.signingSecret);
@@ -627,7 +698,15 @@ export function App() {
         ),
       }));
       void updateParticipantScanInDb(session.userId, match.id, 'departed_at', nowIso).catch(
-        () => {}
+        () => {
+          const count = enqueueOfflineOp(session.userId, {
+            kind: 'scan',
+            participantId: match.id,
+            field: 'departed_at',
+            timestamp: nowIso,
+          });
+          setOfflinePendingCount(count);
+        }
       );
       recordLog({
         eventId: activeEvent.id,
@@ -681,7 +760,15 @@ export function App() {
         p.id === match.id ? { ...p, returnedAt: nowIso } : p
       ),
     }));
-    void updateParticipantScanInDb(session.userId, match.id, 'returned_at', nowIso).catch(() => {});
+    void updateParticipantScanInDb(session.userId, match.id, 'returned_at', nowIso).catch(() => {
+      const count = enqueueOfflineOp(session.userId, {
+        kind: 'scan',
+        participantId: match.id,
+        field: 'returned_at',
+        timestamp: nowIso,
+      });
+      setOfflinePendingCount(count);
+    });
     recordLog({
       eventId: activeEvent.id,
       participantId: match.id,
@@ -781,10 +868,17 @@ export function App() {
         {/* Account Footer */}
         <div className="border-t border-zinc-100 pt-3">
           <div className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-2.5 py-2">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-zinc-900">{session.name}</p>
+            <button
+              type="button"
+              onClick={() => setShowAccountModal(true)}
+              className="min-w-0 flex-1 text-left"
+              title="Account settings & password"
+            >
+              <p className="truncate text-xs font-semibold text-zinc-900 hover:underline">
+                {session.name}
+              </p>
               <p className="truncate text-[11px] text-zinc-500">{session.email}</p>
-            </div>
+            </button>
             <button
               type="button"
               onClick={handleLogout}
@@ -840,6 +934,28 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {offlinePendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  void flushOfflineQueue(session.userId).then(setOfflinePendingCount);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800"
+                title="Click to retry syncing offline scans"
+              >
+                <RefreshCw className="h-3 w-3" />
+                {offlinePendingCount} pending sync
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAccountModal(true)}
+              title="Account settings"
+              aria-label="Account settings"
+              className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 transition hover:bg-zinc-50 md:hidden"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               onClick={handleLogout}
@@ -907,6 +1023,8 @@ export function App() {
                   event={activeEvent}
                   participants={eventParticipants}
                   onAddParticipant={handleAddParticipant}
+                  onBulkImport={handleBulkImportParticipants}
+                  onUpdateParticipant={handleUpdateParticipant}
                   onTogglePayment={handleTogglePayment}
                   onDeleteParticipant={handleDeleteParticipant}
                   onViewPass={(p) => setSelectedPass(p)}
@@ -999,6 +1117,11 @@ export function App() {
           }}
           onClose={() => setSelectedPass(null)}
         />
+      )}
+
+      {/* Account Settings Modal */}
+      {showAccountModal && (
+        <AccountModal session={session} onClose={() => setShowAccountModal(false)} />
       )}
     </div>
   );

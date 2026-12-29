@@ -3,27 +3,35 @@ import {
   CalendarRange,
   Check,
   Copy,
+  Download,
+  Pencil,
   Plus,
   QrCode,
   Search,
   Share2,
   Trash2,
+  Upload,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type { EventItem, Participant, PaymentStatus } from '../types';
 import { EmptyState } from './EmptyState';
 
+export interface ParticipantDraft {
+  name: string;
+  phone: string;
+  seatOrGroup: string;
+  paymentStatus: PaymentStatus;
+  amountPaid: number;
+}
+
 interface ParticipantsViewProps {
   event: EventItem | null;
   participants: Participant[];
-  onAddParticipant: (data: {
-    name: string;
-    phone: string;
-    seatOrGroup: string;
-    paymentStatus: PaymentStatus;
-    amountPaid: number;
-  }) => void;
+  onAddParticipant: (data: ParticipantDraft) => void;
+  onBulkImport: (items: ParticipantDraft[]) => void;
+  onUpdateParticipant: (id: string, data: ParticipantDraft) => void;
   onTogglePayment: (id: string) => void;
   onDeleteParticipant: (id: string) => void;
   onViewPass: (participant: Participant) => void;
@@ -33,10 +41,20 @@ interface ParticipantsViewProps {
 
 type FilterKey = 'all' | 'paid' | 'unpaid' | 'boarded' | 'missing-return';
 
+function csvEscape(val: string | number | null | undefined): string {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
 export function ParticipantsView({
   event,
   participants,
   onAddParticipant,
+  onBulkImport,
+  onUpdateParticipant,
   onTogglePayment,
   onDeleteParticipant,
   onViewPass,
@@ -46,14 +64,25 @@ export function ParticipantsView({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [showAdd, setShowAdd] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [csvText, setCsvText] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sharedId, setSharedId] = useState<string | null>(null);
 
+  // Add state
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [seatOrGroup, setSeatOrGroup] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
   const [amountPaid, setAmountPaid] = useState(() => String(event?.ticketPrice ?? 0));
+
+  // Edit state
+  const [editing, setEditing] = useState<Participant | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editSeat, setEditSeat] = useState('');
+  const [editPayment, setEditPayment] = useState<PaymentStatus>('paid');
+  const [editAmount, setEditAmount] = useState('0');
 
   if (!event) {
     return (
@@ -66,6 +95,28 @@ export function ParticipantsView({
       />
     );
   }
+
+  const openEdit = (p: Participant) => {
+    setEditing(p);
+    setEditName(p.name);
+    setEditPhone(p.phone);
+    setEditSeat(p.seatOrGroup);
+    setEditPayment(p.paymentStatus);
+    setEditAmount(String(p.amountPaid ?? 0));
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || !editName.trim()) return;
+    onUpdateParticipant(editing.id, {
+      name: editName.trim(),
+      phone: editPhone.trim(),
+      seatOrGroup: editSeat.trim(),
+      paymentStatus: editPayment,
+      amountPaid: editPayment === 'paid' ? Number(editAmount || 0) : 0,
+    });
+    setEditing(null);
+  };
 
   const handleCopyToken = async (p: Participant) => {
     try {
@@ -125,6 +176,92 @@ export function ParticipantsView({
     setShowAdd(false);
   };
 
+  const handleImportSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    const parsed: ParticipantDraft[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+      const rowName = cols[0] ?? '';
+      if (!rowName) continue;
+      if (i === 0 && rowName.toLowerCase() === 'name') continue; // skip header row
+
+      const rowPhone = cols[1] ?? '';
+      const rowSeat = cols[2] ?? '';
+      const rawPay = (cols[3] ?? 'paid').toLowerCase();
+      const rowStatus: PaymentStatus = rawPay === 'unpaid' ? 'unpaid' : 'paid';
+      const rowAmount =
+        cols[4] !== undefined && cols[4] !== '' && !Number.isNaN(Number(cols[4]))
+          ? Number(cols[4])
+          : rowStatus === 'paid'
+            ? event.ticketPrice
+            : 0;
+
+      parsed.push({
+        name: rowName,
+        phone: rowPhone,
+        seatOrGroup: rowSeat,
+        paymentStatus: rowStatus,
+        amountPaid: rowStatus === 'paid' ? rowAmount : 0,
+      });
+    }
+
+    if (parsed.length > 0) {
+      onBulkImport(parsed);
+      setCsvText('');
+      setShowImport(false);
+    }
+  };
+
+  const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCsvText(reader.result);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      'Name',
+      'Phone',
+      'Seat / Group',
+      'Payment Status',
+      `Amount Paid (${event.currency})`,
+      'Ticket #',
+      'Departure Time',
+      'Return Time',
+    ];
+    const rows = participants.map((p) => [
+      csvEscape(p.name),
+      csvEscape(p.phone),
+      csvEscape(p.seatOrGroup),
+      csvEscape(p.paymentStatus.toUpperCase()),
+      csvEscape(p.amountPaid),
+      csvEscape(p.qrToken),
+      csvEscape(p.departedAt ? new Date(p.departedAt).toLocaleString() : ''),
+      csvEscape(p.returnedAt ? new Date(p.returnedAt).toLocaleString() : ''),
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const safeName = event.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    link.download = `${safeName}-participants.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const counts = {
     all: participants.length,
     paid: participants.filter((p) => p.paymentStatus === 'paid').length,
@@ -169,19 +306,95 @@ export function ParticipantsView({
             ) : null}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setAmountPaid(String(event.ticketPrice ?? 0));
-            setShowAdd((v) => !v);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
-        >
-          <UserPlus className="h-3.5 w-3.5" />
-          Register Traveller
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowImport((v) => !v);
+              setShowAdd(false);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import CSV
+          </button>
+          {participants.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setAmountPaid(String(event.ticketPrice ?? 0));
+              setShowAdd((v) => !v);
+              setShowImport(false);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Register Traveller
+          </button>
+        </div>
       </div>
 
+      {/* Bulk CSV Import */}
+      {showImport && (
+        <form
+          onSubmit={handleImportSubmit}
+          className="animate-enter rounded-xl border border-zinc-200 bg-white p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950">Bulk Import from CSV</h3>
+              <p className="text-xs text-zinc-500">
+                Format per line: <code className="font-mono-code">Name, Phone, Seat, Paid/Unpaid</code>
+              </p>
+            </div>
+            <label className="cursor-pointer rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
+              Choose .csv file
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleCsvFile}
+                className="sr-only"
+              />
+            </label>
+          </div>
+          <textarea
+            rows={4}
+            required
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={'Amina Hassan, +255 712 000 111, Seat A1, Paid\nJohn Mushi, +255 755 222 333, Seat A2, Unpaid'}
+            className="mt-3 w-full rounded-lg border border-zinc-200 bg-zinc-50/50 px-3 py-2 font-mono-code text-xs outline-none focus:border-zinc-400 focus:bg-white"
+          />
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowImport(false)}
+              className="rounded-lg border border-zinc-200 px-3.5 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import Travellers
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Single Registration Form */}
       {showAdd && (
         <form onSubmit={handleSubmit} className="animate-enter rounded-xl border border-zinc-200 bg-white p-4">
           <h3 className="text-sm font-semibold text-zinc-950">New Registration</h3>
@@ -193,7 +406,7 @@ export function ParticipantsView({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Elena Rostova"
+                placeholder="e.g., Amina Hassan"
                 className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
               />
             </div>
@@ -334,12 +547,14 @@ export function ParticipantsView({
           <EmptyState
             icon={<Users className="h-5 w-5" />}
             title={`No travellers registered for ${event.name}`}
-            description="Add your first participant to generate a verified QR boarding pass and shareable ticket link."
+            description="Add your first participant or import a CSV spreadsheet to generate verified QR boarding passes."
             actionLabel="Register First Traveller"
             onAction={() => {
               setAmountPaid(String(event.ticketPrice ?? 0));
               setShowAdd(true);
             }}
+            secondaryLabel="Import CSV"
+            onSecondary={() => setShowImport(true)}
           />
         ) : (
           <EmptyState
@@ -367,7 +582,9 @@ export function ParticipantsView({
                       <p className="truncate text-xs text-zinc-500">
                         {[
                           p.seatOrGroup,
-                          isPaid && p.amountPaid > 0 ? `${event.currency} ${p.amountPaid.toLocaleString()}` : null,
+                          isPaid && p.amountPaid > 0
+                            ? `${event.currency} ${p.amountPaid.toLocaleString()}`
+                            : null,
                         ]
                           .filter(Boolean)
                           .join(' · ') || 'No details'}
@@ -389,7 +606,7 @@ export function ParticipantsView({
                     </button>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
                     <button
                       type="button"
                       onClick={() => void handleCopyToken(p)}
@@ -402,31 +619,34 @@ export function ParticipantsView({
                         <Copy className="h-3 w-3 text-zinc-400" />
                       )}
                     </button>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => void handleShareLink(p)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
                       >
                         {sharedId === p.id ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            Copied
-                          </>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
                         ) : (
-                          <>
-                            <Share2 className="h-3.5 w-3.5" />
-                            Share
-                          </>
+                          <Share2 className="h-3.5 w-3.5" />
                         )}
+                        Share
                       </button>
                       <button
                         type="button"
                         onClick={() => onViewPass(p)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
                       >
                         <QrCode className="h-3.5 w-3.5" />
                         Pass
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(p)}
+                        className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                        aria-label={`Edit ${p.name}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
@@ -541,7 +761,7 @@ export function ParticipantsView({
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => void handleShareLink(p)}
@@ -570,6 +790,14 @@ export function ParticipantsView({
                           </button>
                           <button
                             type="button"
+                            onClick={() => openEdit(p)}
+                            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                            aria-label={`Edit ${p.name}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onDeleteParticipant(p.id)}
                             className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
                             aria-label={`Remove ${p.name}`}
@@ -585,6 +813,128 @@ export function ParticipantsView({
             </table>
           </div>
         </>
+      )}
+
+      {/* Edit Participant Modal */}
+      {editing && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-xs"
+          onClick={() => setEditing(null)}
+        >
+          <div
+            className="animate-enter w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <h3 className="text-sm font-semibold text-zinc-950">Edit Participant</h3>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleEditSubmit} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">Phone</label>
+                  <input
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="+255 7..."
+                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">Seat / Group</label>
+                  <input
+                    type="text"
+                    value={editSeat}
+                    onChange={(e) => setEditSeat(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">Payment</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditPayment('paid');
+                        if (!editAmount || editAmount === '0') {
+                          setEditAmount(String(event.ticketPrice ?? 0));
+                        }
+                      }}
+                      className={`rounded-lg border px-2 py-2 text-xs font-medium ${
+                        editPayment === 'paid'
+                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      Paid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditPayment('unpaid');
+                        setEditAmount('0');
+                      }}
+                      className={`rounded-lg border px-2 py-2 text-xs font-medium ${
+                        editPayment === 'unpaid'
+                          ? 'border-rose-600 bg-rose-600 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      Unpaid
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">
+                    Amount ({event.currency})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={editPayment === 'unpaid'}
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="rounded-lg border border-zinc-200 px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

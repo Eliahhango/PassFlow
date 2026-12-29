@@ -99,22 +99,21 @@ export async function loginUser(input: {
   }
 }
 
-export async function loginWithGoogleAccount(input: {
-  email: string;
-  name: string;
-}): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
+export async function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/google', {
+    const res = await apiFetch<{ ok: boolean; token: string }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify(input),
     });
-    setAuthToken(res.token);
-    notify(res.user);
-    return { ok: true, session: res.user };
+    if (res.token) setAuthToken(res.token);
+    return { ok: true };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Could not sign in with Google.',
+      error: err instanceof Error ? err.message : 'Could not update password.',
     };
   }
 }

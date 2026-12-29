@@ -22,7 +22,7 @@ app.use(helmet());
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+      if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
         callback(new Error('Not allowed by CORS'));
@@ -31,14 +31,22 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '250kb' }));
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 40,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many login attempts. Please wait a few minutes and try again.' },
+});
+
+const publicTicketLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many ticket requests. Please try again shortly.' },
 });
 
 app.get('/health', async (_req, res) => {
@@ -50,12 +58,12 @@ app.get('/health', async (_req, res) => {
   }
 });
 
-// Public Ticket Lookup (safe fields only; never exposes signing_secret or user_id)
-app.get('/api/public/ticket/:token', async (req, res) => {
+// Public Ticket Lookup (safe fields only; rate-limited; never exposes signing_secret or user_id)
+app.get('/api/public/ticket/:token', publicTicketLimiter, async (req, res) => {
   try {
     const token = String(req.params.token ?? '').trim().toUpperCase();
-    if (!token) {
-      return res.status(400).json({ error: 'Ticket code is required.' });
+    if (!token || token.length > 64) {
+      return res.status(400).json({ error: 'Valid ticket code is required.' });
     }
 
     const result = await pool.query(
@@ -119,12 +127,14 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     const organization = String(req.body?.organization ?? '').trim() || null;
     const password = String(req.body?.password ?? '');
 
-    if (!name) return res.status(400).json({ error: 'Please enter your full name.' });
-    if (!email || !email.includes('@')) {
+    if (!name || name.length > 160) {
+      return res.status(400).json({ error: 'Please enter a valid full name (max 160 chars).' });
+    }
+    if (!email || !email.includes('@') || email.length > 200) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
     }
 
     const existing = await pool.query('select id from users where email = $1', [email]);
@@ -138,12 +148,16 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     const result = await pool.query(
       `insert into users (name, email, organization, password_hash)
        values ($1, $2, $3, $4)
-       returning id, name, email, organization`,
+       returning id, name, email, organization, token_version`,
       [name, email, organization, passwordHash]
     );
 
     const user = result.rows[0];
-    const token = signAuthToken({ userId: user.id, email: user.email });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      tv: Number(user.token_version ?? 0),
+    });
     return res.status(201).json({
       token,
       user: {
@@ -169,7 +183,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     }
 
     const result = await pool.query(
-      'select id, name, email, organization, password_hash from users where email = $1',
+      'select id, name, email, organization, password_hash, token_version from users where email = $1',
       [email]
     );
 
@@ -183,7 +197,11 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    const token = signAuthToken({ userId: user.id, email: user.email });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      tv: Number(user.token_version ?? 0),
+    });
     return res.json({
       token,
       user: {
@@ -199,32 +217,63 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   }
 });
 
+// Secure Google OAuth ID-token verification (requires GOOGLE_CLIENT_ID)
 app.post('/api/auth/google', authLimiter, async (req, res) => {
   try {
-    const email = String(req.body?.email ?? '').trim().toLowerCase();
-    const name = String(req.body?.name ?? '').trim() || email.split('@')[0] || 'Google User';
+    const googleClientId = process.env.GOOGLE_CLIENT_ID;
+    const idToken = String(req.body?.idToken ?? '').trim();
 
-    if (!email || !email.includes('@')) {
-      return res.status(400).json({ error: 'Please enter a valid Google email address.' });
+    if (!googleClientId) {
+      return res.status(501).json({
+        error:
+          'Google Sign-In is not configured yet. Please sign in or create an account with email and password.',
+      });
+    }
+    if (!idToken) {
+      return res.status(400).json({ error: 'Missing Google ID token.' });
     }
 
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: 'Invalid Google sign-in token.' });
+    }
+    const claims = (await verifyRes.json()) as {
+      aud?: string;
+      email?: string;
+      email_verified?: string;
+      name?: string;
+    };
+
+    if (claims.aud !== googleClientId || claims.email_verified !== 'true' || !claims.email) {
+      return res.status(401).json({ error: 'Google account verification failed.' });
+    }
+
+    const email = claims.email.toLowerCase();
+    const name = claims.name?.trim() || email.split('@')[0];
+
     let result = await pool.query(
-      'select id, name, email, organization from users where email = $1',
+      'select id, name, email, organization, token_version from users where email = $1',
       [email]
     );
 
     if (!result.rowCount || result.rowCount === 0) {
-      const placeholderHash = await bcrypt.hash(`google:${email}:${Date.now()}`, 10);
+      const placeholderHash = await bcrypt.hash(`google-verified:${email}:${Date.now()}`, 10);
       result = await pool.query(
         `insert into users (name, email, password_hash)
          values ($1, $2, $3)
-         returning id, name, email, organization`,
+         returning id, name, email, organization, token_version`,
         [name, email, placeholderHash]
       );
     }
 
     const user = result.rows[0];
-    const token = signAuthToken({ userId: user.id, email: user.email });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      tv: Number(user.token_version ?? 0),
+    });
     return res.json({
       token,
       user: {
@@ -237,6 +286,46 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
   } catch (err) {
     console.error('Google auth error:', err);
     return res.status(500).json({ error: 'Could not complete Google sign-in.' });
+  }
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+
+    if (!currentPassword || newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({
+        error: 'Current password is required and new password must be 6–128 characters.',
+      });
+    }
+
+    const userRes = await pool.query(
+      'select id, email, password_hash, token_version from users where id = $1',
+      [req.userId]
+    );
+    if (!userRes.rowCount) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    const user = userRes.rows[0];
+    const valid = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!valid) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    const nextTv = Number(user.token_version ?? 0) + 1;
+    await pool.query('update users set password_hash = $1, token_version = $2 where id = $3', [
+      newHash,
+      nextTv,
+      req.userId,
+    ]);
+
+    const token = signAuthToken({ userId: user.id, email: user.email, tv: nextTv });
+    return res.json({ ok: true, token });
+  } catch {
+    return res.status(500).json({ error: 'Failed to update password.' });
   }
 });
 
@@ -290,6 +379,13 @@ app.get('/api/workspace', requireAuth, async (req: AuthedRequest, res) => {
 app.post('/api/events', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const b = req.body ?? {};
+    const name = String(b.name ?? '').trim();
+    const origin = String(b.origin ?? '').trim();
+    const ticketPrice = Number(b.ticketPrice ?? 0);
+    if (!name || !origin || Number.isNaN(ticketPrice) || ticketPrice < 0) {
+      return res.status(400).json({ error: 'Valid event name, origin, and price are required.' });
+    }
+
     const result = await pool.query(
       `insert into events
         (user_id, name, type, date, time, origin, destination, capacity, ticket_price, currency, welcome_message, signing_secret, notes)
@@ -297,18 +393,18 @@ app.post('/api/events', requireAuth, async (req: AuthedRequest, res) => {
        returning *`,
       [
         req.userId,
-        String(b.name ?? '').trim(),
+        name.slice(0, 160),
         b.type === 'single-entry' ? 'single-entry' : 'round-trip',
         String(b.date ?? ''),
         String(b.time ?? ''),
-        String(b.origin ?? '').trim(),
-        String(b.destination ?? '').trim(),
+        origin.slice(0, 200),
+        String(b.destination ?? '').trim().slice(0, 200),
         b.capacity ? Number(b.capacity) : null,
-        Number(b.ticketPrice ?? 0),
-        String(b.currency ?? 'TSH').trim() || 'TSH',
-        String(b.welcomeMessage ?? '').trim(),
+        ticketPrice,
+        (String(b.currency ?? 'TSH').trim() || 'TSH').slice(0, 10),
+        String(b.welcomeMessage ?? '').trim().slice(0, 1000),
         String(b.signingSecret ?? ''),
-        b.notes ? String(b.notes).trim() : null,
+        b.notes ? String(b.notes).trim().slice(0, 500) : null,
       ]
     );
     return res.status(201).json({ event: result.rows[0] });
@@ -321,6 +417,13 @@ app.post('/api/events', requireAuth, async (req: AuthedRequest, res) => {
 app.patch('/api/events/:id', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const b = req.body ?? {};
+    const name = String(b.name ?? '').trim();
+    const origin = String(b.origin ?? '').trim();
+    const ticketPrice = Number(b.ticketPrice ?? 0);
+    if (!name || !origin || Number.isNaN(ticketPrice) || ticketPrice < 0) {
+      return res.status(400).json({ error: 'Valid event name, origin, and price are required.' });
+    }
+
     const result = await pool.query(
       `update events set
         name = $1, type = $2, date = $3, time = $4, origin = $5,
@@ -329,17 +432,17 @@ app.patch('/api/events/:id', requireAuth, async (req: AuthedRequest, res) => {
        where id = $12 and user_id = $13
        returning *`,
       [
-        String(b.name ?? '').trim(),
+        name.slice(0, 160),
         b.type === 'single-entry' ? 'single-entry' : 'round-trip',
         String(b.date ?? ''),
         String(b.time ?? ''),
-        String(b.origin ?? '').trim(),
-        String(b.destination ?? '').trim(),
+        origin.slice(0, 200),
+        String(b.destination ?? '').trim().slice(0, 200),
         b.capacity ? Number(b.capacity) : null,
-        Number(b.ticketPrice ?? 0),
-        String(b.currency ?? 'TSH').trim() || 'TSH',
-        String(b.welcomeMessage ?? '').trim(),
-        b.notes ? String(b.notes).trim() : null,
+        ticketPrice,
+        (String(b.currency ?? 'TSH').trim() || 'TSH').slice(0, 10),
+        String(b.welcomeMessage ?? '').trim().slice(0, 1000),
+        b.notes ? String(b.notes).trim().slice(0, 500) : null,
         req.params.id,
         req.userId,
       ]
@@ -367,6 +470,9 @@ app.delete('/api/events/:id', requireAuth, async (req: AuthedRequest, res) => {
 app.post('/api/participants', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const b = req.body ?? {};
+    const name = String(b.name ?? '').trim();
+    if (!name) return res.status(400).json({ error: 'Participant name is required.' });
+
     const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
       b.eventId,
       req.userId,
@@ -384,11 +490,11 @@ app.post('/api/participants', requireAuth, async (req: AuthedRequest, res) => {
         b.id,
         req.userId,
         b.eventId,
-        String(b.name ?? '').trim(),
-        String(b.phone ?? '').trim(),
-        String(b.seatOrGroup ?? '').trim(),
+        name.slice(0, 160),
+        String(b.phone ?? '').trim().slice(0, 40),
+        String(b.seatOrGroup ?? '').trim().slice(0, 60),
         b.paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
-        Number(b.amountPaid ?? 0),
+        Math.max(0, Number(b.amountPaid ?? 0)),
         String(b.qrToken ?? ''),
         String(b.qrPayload ?? ''),
       ]
@@ -400,13 +506,93 @@ app.post('/api/participants', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+app.post('/api/participants/bulk', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const { eventId, items } = req.body ?? {};
+    if (!eventId || !Array.isArray(items) || items.length === 0 || items.length > 500) {
+      return res.status(400).json({ error: 'Provide between 1 and 500 participants.' });
+    }
+
+    const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
+      eventId,
+      req.userId,
+    ]);
+    if (!evtCheck.rowCount) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+
+    const inserted = [];
+    for (const item of items) {
+      const name = String(item?.name ?? '').trim();
+      if (!name) continue;
+      const result = await pool.query(
+        `insert into participants
+          (id, user_id, event_id, name, phone, seat_or_group, payment_status, amount_paid, qr_token, qr_payload)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         returning *`,
+        [
+          item.id,
+          req.userId,
+          eventId,
+          name.slice(0, 160),
+          String(item.phone ?? '').trim().slice(0, 40),
+          String(item.seatOrGroup ?? '').trim().slice(0, 60),
+          item.paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
+          Math.max(0, Number(item.amountPaid ?? 0)),
+          String(item.qrToken ?? ''),
+          String(item.qrPayload ?? ''),
+        ]
+      );
+      inserted.push(result.rows[0]);
+    }
+
+    return res.status(201).json({ participants: inserted });
+  } catch (err) {
+    console.error('Bulk import error:', err);
+    return res.status(400).json({ error: 'Bulk import failed. Check CSV formatting.' });
+  }
+});
+
+app.patch('/api/participants/:id', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const b = req.body ?? {};
+    const name = String(b.name ?? '').trim();
+    if (!name) return res.status(400).json({ error: 'Participant name is required.' });
+
+    const result = await pool.query(
+      `update participants set
+        name = $1, phone = $2, seat_or_group = $3, payment_status = $4, amount_paid = $5
+       where id = $6 and user_id = $7
+       returning *`,
+      [
+        name.slice(0, 160),
+        String(b.phone ?? '').trim().slice(0, 40),
+        String(b.seatOrGroup ?? '').trim().slice(0, 60),
+        b.paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
+        Math.max(0, Number(b.amountPaid ?? 0)),
+        req.params.id,
+        req.userId,
+      ]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Participant not found.' });
+    return res.json({ participant: result.rows[0] });
+  } catch {
+    return res.status(400).json({ error: 'Failed to update participant.' });
+  }
+});
+
 app.patch('/api/participants/:id/payment', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const { paymentStatus, amountPaid } = req.body ?? {};
     await pool.query(
       `update participants set payment_status = $1, amount_paid = $2
        where id = $3 and user_id = $4`,
-      [paymentStatus === 'unpaid' ? 'unpaid' : 'paid', Number(amountPaid ?? 0), req.params.id, req.userId]
+      [
+        paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
+        Math.max(0, Number(amountPaid ?? 0)),
+        req.params.id,
+        req.userId,
+      ]
     );
     return res.json({ ok: true });
   } catch {
@@ -446,6 +632,11 @@ app.delete('/api/participants/:id', requireAuth, async (req: AuthedRequest, res)
 app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const b = req.body ?? {};
+    const validOutcomes = ['verified', 'duplicate', 'unpaid', 'invalid'];
+    if (!validOutcomes.includes(b.outcome)) {
+      return res.status(400).json({ error: 'Invalid scan outcome.' });
+    }
+
     const result = await pool.query(
       `insert into scan_logs
         (user_id, event_id, participant_id, participant_name, qr_token, mode, outcome, message, timestamp)
@@ -459,7 +650,7 @@ app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
         String(b.qrToken ?? ''),
         b.mode === 'return' ? 'return' : 'departure',
         b.outcome,
-        String(b.message ?? ''),
+        String(b.message ?? '').slice(0, 500),
         b.timestamp || new Date().toISOString(),
       ]
     );

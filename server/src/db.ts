@@ -26,8 +26,11 @@ export async function initDatabase(): Promise<void> {
       email text not null unique,
       organization text,
       password_hash text not null,
+      token_version integer not null default 0,
       created_at timestamptz not null default now()
     );
+
+    alter table users add column if not exists token_version integer not null default 0;
 
     create table if not exists events (
       id uuid primary key default gen_random_uuid(),
