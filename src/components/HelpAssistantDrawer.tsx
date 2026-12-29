@@ -43,6 +43,7 @@ import {
   type AssistantProposedEventAction,
   type AssistantProposedParticipantsAction,
 } from '../utils/db';
+import { extractTextFromAttachment } from '../utils/extractFileText';
 import { MarkdownContent } from './MarkdownContent';
 
 interface HelpAssistantDrawerProps {
@@ -129,6 +130,7 @@ export function HelpAssistantDrawer({
 
   const [input, setInput] = useState('');
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
+  const [attaching, setAttaching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [thinkingIdx, setThinkingIdx] = useState(0);
   const [requestError, setRequestError] = useState<{ message: string; retryText?: string } | null>(
@@ -601,16 +603,25 @@ export function HelpAssistantDrawer({
     URL.revokeObjectURL(url);
   };
 
-  const handleFileAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? '').slice(0, 3000);
-      setAttachment({ name: file.name, text });
-    };
-    reader.readAsText(file);
+    setRequestError(null);
+    setAttaching(true);
+    try {
+      const extracted = await extractTextFromAttachment(file);
+      setAttachment({ name: extracted.previewLabel, text: extracted.text });
+    } catch (err) {
+      setRequestError({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Could not read that file. Try .pdf, .xlsx, .xls, .csv, or .txt.',
+      });
+    } finally {
+      setAttaching(false);
+    }
   };
 
   const handleVoiceToggle = () => {
@@ -1382,19 +1393,19 @@ export function HelpAssistantDrawer({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.csv,.md,.json"
-              onChange={handleFileAttach}
+              accept=".pdf,.xlsx,.xls,.ods,.csv,.txt,.md,.json"
+              onChange={(e) => void handleFileAttach(e)}
               className="sr-only"
             />
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || attaching}
               onClick={() => fileInputRef.current?.click()}
-              title="Attach text or CSV file"
+              title="Attach PDF, Excel, CSV, or text file"
               aria-label="Attach file"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-40"
             >
-              <Paperclip className="h-4 w-4" />
+              <Paperclip className={`h-4 w-4 ${attaching ? 'animate-pulse' : ''}`} />
             </button>
 
             <textarea

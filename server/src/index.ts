@@ -1694,7 +1694,9 @@ function extractTravelersFromConversation(
   proposedAction?: AssistantProposedAction | null;
 } {
   const recentText = history.slice(-4).map((m) => m.content).join('\n');
+  const hasAttachment = /\[Attached file:/i.test(currentMessage);
   const inAddFlow =
+    hasAttachment ||
     /\b(add\s+travelers?|one\s+name|two\s+names?|three\s+names?|paste\s+as\s+many|names?\s+per\s+person)\b/i.test(
       recentText
     ) ||
@@ -1739,17 +1741,38 @@ function extractTravelersFromConversation(
     };
   }
 
-  // Strip leading instruction words if any (e.g. "here are the names: ...")
-  const cleanedInput = trimmed
-    .replace(/^(here\s+(?:are|is)\s+(?:the\s+)?names?:?|add\s+(?:these\s+)?names?:?)\s*/i, '')
+  // Strip attached file header and leading instruction words if any
+  const withoutAttachmentHeader = trimmed
+    .replace(/\[Attached file:[^\]]+\]\s*/gi, '\n')
+    .trim();
+  const cleanedInput = withoutAttachmentHeader
+    .replace(/^(here\s+(?:are|is)\s+(?:the\s+)?names?:?|add\s+(?:these\s+)?(?:names?|participants?|travelers?)(?:\s+from\s+file)?:?)\s*/i, '')
     .replace(/\b(mark\s+(?:all\s+)?as\s+(?:paid|unpaid)|paid|unpaid)\b/gi, '')
     .trim();
 
   const paymentStatus: 'paid' | 'unpaid' = /\bunpaid\b/i.test(trimmed) ? 'unpaid' : 'paid';
 
   let rawNames: string[] = [];
-  if (/[\r\n,;]/.test(cleanedInput)) {
-    rawNames = cleanedInput.split(/[\r\n,;]+|\s+and\s+/i);
+  if (/[\r\n]/.test(cleanedInput)) {
+    for (const line of cleanedInput.split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l) continue;
+      // Skip common spreadsheet/PDF table header rows
+      if (/^(full\s*)?name(\s*,|\s*$)/i.test(l) || /^no\.?\s*[,|]/i.test(l)) continue;
+      if (l.includes(',')) {
+        const cols = l.split(',').map((c) => c.trim()).filter(Boolean);
+        // If row looks like "Name, Phone/Seat/Status", take first column; otherwise split all columns as names
+        if (cols.length >= 2 && (/^\+?\d{6,}/.test(cols[1]) || /^(seat|paid|unpaid|\d+$)/i.test(cols[1]))) {
+          rawNames.push(cols[0]);
+        } else {
+          rawNames.push(...cols);
+        }
+      } else {
+        rawNames.push(l);
+      }
+    }
+  } else if (/[,;]/.test(cleanedInput)) {
+    rawNames = cleanedInput.split(/[,;]+|\s+and\s+/i);
   } else if (wordsPerPerson && wordsPerPerson >= 1) {
     const words = cleanedInput.split(/\s+/).filter(Boolean);
     if (words.length >= wordsPerPerson) {
