@@ -1452,6 +1452,124 @@ app.delete('/api/scan-logs/event/:eventId', requireAuth, async (req: AuthedReque
   }
 });
 
+function normalizePersonNameServer(raw: string): string {
+  const collapsed = raw.trim().replace(/^\d+[.)]\s*/, '').replace(/^[-*•]\s*/, '').replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+  return collapsed
+    .split(' ')
+    .map((word) =>
+      word
+        .split('-')
+        .map((part) =>
+          part
+            .split("'")
+            .map((seg) => (seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : ''))
+            .join("'")
+        )
+        .join('-')
+    )
+    .join(' ');
+}
+
+function parseNamesFallback(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/[\r\n,;]+|\s+and\s+/i)) {
+    const clean = normalizePersonNameServer(part);
+    if (!clean || clean.length > 160) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out.slice(0, 100);
+}
+
+app.post('/api/ai/parse-names', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const text = String(req.body?.text ?? '').trim();
+    if (!text) {
+      return res.status(400).json({ error: 'Please enter at least one name.' });
+    }
+    if (text.length > 4000) {
+      return res.status(400).json({ error: 'Text is too long (max 4000 characters).' });
+    }
+
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    if (!apiKey) {
+      return res.json({ names: parseNamesFallback(text), source: 'local' });
+    }
+
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://passflow.eliflix.space',
+          'X-Title': 'PassFlow',
+        },
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          temperature: 0,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Extract all person names from the input text. Normalize each name to clean Title Case (e.g., "amina   hassan" -> "Amina Hassan", "john o\'connor" -> "John O\'Connor"). Remove numbering, bullets, extra spaces, and filler words like "and". Respond ONLY with a valid JSON array of strings, nothing else.',
+            },
+            {
+              role: 'user',
+              content: text,
+            },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        return res.json({ names: parseNamesFallback(text), source: 'local' });
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawContent = payload.choices?.[0]?.message?.content?.trim() || '';
+      const jsonMatch = /\[[\s\S]*\]/.exec(rawContent);
+      if (!jsonMatch) {
+        return res.json({ names: parseNamesFallback(text), source: 'local' });
+      }
+
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (!Array.isArray(parsed)) {
+        return res.json({ names: parseNamesFallback(text), source: 'local' });
+      }
+
+      const seen = new Set<string>();
+      const names: string[] = [];
+      for (const item of parsed) {
+        if (typeof item !== 'string') continue;
+        const clean = normalizePersonNameServer(item);
+        if (!clean || clean.length > 160) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        names.push(clean);
+      }
+
+      if (names.length === 0) {
+        return res.json({ names: parseNamesFallback(text), source: 'local' });
+      }
+
+      return res.json({ names: names.slice(0, 100), source: 'openrouter' });
+    } catch {
+      return res.json({ names: parseNamesFallback(text), source: 'local' });
+    }
+  } catch {
+    return res.status(400).json({ error: 'Could not process names.' });
+  }
+});
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });

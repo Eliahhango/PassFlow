@@ -311,3 +311,12 @@ export async function scanTicketInDb(
     log: res.log ? mapScanLogRow(res.log) : null,
   };
 }
+
+export async function parseNamesWithAi(
+  text: string
+): Promise<{ names: string[]; source: 'openrouter' | 'local' }> {
+  return apiFetch<{ names: string[]; source: 'openrouter' | 'local' }>('/api/ai/parse-names', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+}

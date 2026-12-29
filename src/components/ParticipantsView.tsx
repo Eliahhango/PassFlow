@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarRange,
   Check,
@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EventItem, Participant, PaymentStatus } from '../types';
+import { parseNamesWithAi } from '../utils/db';
 import { EmptyState } from './EmptyState';
 
 export interface ParticipantDraft {
@@ -94,6 +95,9 @@ export function ParticipantsView({
   const [multiNameInput, setMultiNameInput] = useState('');
   const [queuedNames, setQueuedNames] = useState<string[]>([]);
   const [multiHint, setMultiHint] = useState<string | null>(null);
+  const [aiAutoAdd, setAiAutoAdd] = useState(true);
+  const [aiParsing, setAiParsing] = useState(false);
+  const multiTimerRef = useRef<number | null>(null);
   const [phone, setPhone] = useState('');
   const [seatOrGroup, setSeatOrGroup] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
@@ -181,7 +185,70 @@ export function ParticipantsView({
     }
   };
 
+  const clearMultiTimer = () => {
+    if (multiTimerRef.current !== null) {
+      window.clearTimeout(multiTimerRef.current);
+      multiTimerRef.current = null;
+    }
+  };
+
+  const mergeNormalizedNames = (names: string[]) => {
+    if (names.length === 0) return;
+    setQueuedNames((prev) => {
+      const seen = new Set(prev.map((n) => n.toLowerCase()));
+      const next = [...prev];
+      for (const rawName of names) {
+        const clean = normalizePersonName(rawName);
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(clean);
+        }
+      }
+      return next;
+    });
+  };
+
+  const processTextWithAi = async (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+    clearMultiTimer();
+    setAiParsing(true);
+    setMultiHint(null);
+    try {
+      const res = await parseNamesWithAi(trimmed);
+      if (res.names.length > 0) {
+        mergeNormalizedNames(res.names);
+        setMultiNameInput('');
+      } else {
+        addMultiName(trimmed);
+      }
+    } catch {
+      addMultiName(trimmed);
+    } finally {
+      setAiParsing(false);
+    }
+  };
+
+  useEffect(() => {
+    clearMultiTimer();
+    if (!showAdd || entryMode !== 'multi' || !aiAutoAdd || aiParsing) return;
+    const trimmed = multiNameInput.trim();
+    if (!trimmed) return;
+    const hasSeparator = /[\n,;]|(\s+and\s+)/i.test(trimmed);
+    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    if (!hasSeparator && wordCount < 2) return;
+
+    multiTimerRef.current = window.setTimeout(() => {
+      void processTextWithAi(trimmed);
+    }, 1100);
+
+    return clearMultiTimer;
+  }, [multiNameInput, entryMode, showAdd, aiAutoAdd, aiParsing]);
+
   const addMultiName = (raw: string) => {
+    clearMultiTimer();
     const normalized = normalizePersonName(raw);
     if (!normalized) return;
     const exists = queuedNames.some((n) => n.toLowerCase() === normalized.toLowerCase());
@@ -200,6 +267,15 @@ export function ParticipantsView({
       if (multiNameInput.trim()) {
         addMultiName(multiNameInput);
       }
+    }
+  };
+
+  const handleMultiPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    if (/[\r\n,;]|(\s+and\s+)/i.test(pasted)) {
+      e.preventDefault();
+      const combined = multiNameInput.trim() ? `${multiNameInput} ${pasted}` : pasted;
+      void processTextWithAi(combined);
     }
   };
 
@@ -511,13 +587,26 @@ export function ParticipantsView({
           {entryMode === 'multi' ? (
             <div className="mt-3 space-y-3">
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="multi-name-input" className="block text-xs font-medium text-zinc-700">
-                    Enter Names (press Enter after each) *
+                    Enter Names (auto-adds as you type or press Enter) *
                   </label>
-                  <span className="text-[11px] text-zinc-400">
-                    {queuedNames.length} {queuedNames.length === 1 ? 'name' : 'names'} queued
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-zinc-600">
+                      <input
+                        type="checkbox"
+                        checked={aiAutoAdd}
+                        onChange={(e) => setAiAutoAdd(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-zinc-300 accent-zinc-950"
+                      />
+                      <span>AI Auto-Add</span>
+                    </label>
+                    <span className="text-[11px] text-zinc-400">
+                      {aiParsing
+                        ? 'Normalizing...'
+                        : `${queuedNames.length} ${queuedNames.length === 1 ? 'name' : 'names'} queued`}
+                    </span>
+                  </div>
                 </div>
                 <div className="mt-1 flex gap-2">
                   <input
@@ -529,16 +618,17 @@ export function ParticipantsView({
                       if (multiHint) setMultiHint(null);
                     }}
                     onKeyDown={handleMultiKeyDown}
-                    placeholder="Type a name and press Enter (e.g., amina hassan)"
+                    onPaste={handleMultiPaste}
+                    placeholder="Type or paste names (e.g., amina hassan, john o'connor)"
                     className="flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
                   />
                   <button
                     type="button"
-                    onClick={() => addMultiName(multiNameInput)}
-                    disabled={!multiNameInput.trim()}
+                    onClick={() => void processTextWithAi(multiNameInput)}
+                    disabled={!multiNameInput.trim() || aiParsing}
                     className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50"
                   >
-                    Add
+                    {aiParsing ? 'Adding...' : 'Add'}
                   </button>
                 </div>
                 {multiHint && <p className="mt-1 text-xs text-amber-600">{multiHint}</p>}
