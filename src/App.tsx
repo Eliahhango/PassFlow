@@ -431,20 +431,24 @@ export function App() {
     setView(nextView);
   };
 
-  const handleCreateEvent = (data: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>) => {
+  const handleCreateEventAsync = async (
+    data: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>
+  ): Promise<EventItem> => {
     const secret = generateSigningSecret();
     setDbError(null);
-    void insertEventInDb(session.userId, { ...data, signingSecret: secret })
-      .then((created) => {
-        setState((prev) => ({
-          ...prev,
-          events: [created, ...prev.events],
-          activeEventId: created.id,
-        }));
-      })
-      .catch((err) => {
-        setDbError(err instanceof Error ? err.message : 'Failed to create event.');
-      });
+    const created = await insertEventInDb(session.userId, { ...data, signingSecret: secret });
+    setState((prev) => ({
+      ...prev,
+      events: [created, ...prev.events],
+      activeEventId: created.id,
+    }));
+    return created;
+  };
+
+  const handleCreateEvent = (data: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>) => {
+    void handleCreateEventAsync(data).catch((err) => {
+      setDbError(err instanceof Error ? err.message : 'Failed to create event.');
+    });
   };
 
   const handleUpdateEvent = (
@@ -1309,6 +1313,8 @@ export function App() {
         open={showAssistant}
         onClose={() => setShowAssistant(false)}
         currentView={view}
+        onCreateEventFromAssistant={handleCreateEventAsync}
+        onNavigateView={(nextView) => setView(nextView)}
         context={{
           view,
           eventName: activeEvent?.name,

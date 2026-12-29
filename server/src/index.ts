@@ -1618,6 +1618,83 @@ function localPassFlowHint(message: string, ctx: AssistContext): string {
   return `I'd be glad to help${eventLabel}! Tell me a bit more about what you want to do — for example, are you setting up an event, registering travelers, sharing ticket links, or scanning passes at the gate?`;
 }
 
+interface AssistantProposedEventAction {
+  type: 'create_event';
+  event: {
+    name: string;
+    eventType: 'round-trip' | 'single-entry';
+    date: string;
+    time: string;
+    origin: string;
+    destination: string;
+    capacity: number | null;
+    ticketPrice: number;
+    currency: string;
+    welcomeMessage: string;
+  };
+}
+
+function extractProposedEventFromReply(rawReply: string): {
+  cleanReply: string;
+  proposedAction: AssistantProposedEventAction | null;
+} {
+  const blockRegex = /```(?:json)?\s*(\{[\s\S]*?"proposedEvent"[\s\S]*?\})\s*```/i;
+  const match = blockRegex.exec(rawReply);
+  if (!match) {
+    return { cleanReply: rawReply.trim(), proposedAction: null };
+  }
+  const cleanReply = rawReply.replace(blockRegex, '').trim();
+  try {
+    const parsed = JSON.parse(match[1]) as { proposedEvent?: Record<string, unknown> };
+    const ev = parsed?.proposedEvent;
+    if (!ev || typeof ev !== 'object') {
+      return { cleanReply, proposedAction: null };
+    }
+    const name = String(ev.name ?? '').trim().slice(0, 160);
+    const origin = String(ev.origin ?? '').trim().slice(0, 200);
+    if (!name || !origin) {
+      return { cleanReply, proposedAction: null };
+    }
+    const eventType = ev.eventType === 'single-entry' ? 'single-entry' : 'round-trip';
+    const today = new Date().toISOString().slice(0, 10);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date ?? ''))
+      ? String(ev.date)
+      : today;
+    const time = /^\d{2}:\d{2}$/.test(String(ev.time ?? '')) ? String(ev.time) : '08:00';
+    const destination =
+      eventType === 'round-trip' ? String(ev.destination ?? '').trim().slice(0, 200) : '';
+    const capNum = Number(ev.capacity);
+    const capacity = Number.isFinite(capNum) && capNum > 0 ? Math.floor(capNum) : null;
+    const priceNum = Number(ev.ticketPrice);
+    const ticketPrice = Number.isFinite(priceNum) && priceNum >= 0 ? priceNum : 3000;
+    const currency = String(ev.currency ?? 'TSH').trim().toUpperCase().slice(0, 10) || 'TSH';
+    const welcomeMessage =
+      String(ev.welcomeMessage ?? '').trim().slice(0, 1000) ||
+      'Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready.';
+
+    return {
+      cleanReply,
+      proposedAction: {
+        type: 'create_event',
+        event: {
+          name,
+          eventType,
+          date,
+          time,
+          origin,
+          destination,
+          capacity,
+          ticketPrice,
+          currency,
+          welcomeMessage,
+        },
+      },
+    };
+  } catch {
+    return { cleanReply, proposedAction: null };
+  }
+}
+
 app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const message = String(req.body?.message ?? '').trim();
@@ -1679,11 +1756,17 @@ app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
           messages: [
             {
               role: 'system',
-              content: `You are PassFlow Guide, a friendly, conversational AI assistant for event planners.
-Unlike a static FAQ bot, you chat naturally with the organizer to understand what they are trying to do and guide them step by step.
-- If the user says hello, gives a greeting, or sends a broad/vague message, greet them warmly and ask 1-2 short clarifying questions to learn what event they are planning or what they need help with right now.
-- When they describe a specific question or issue, give clear, plain-English guidance (2-4 sentences or short bullets) and offer a helpful follow-up question if relevant.
-- Never start replies with "Hint (...):" and never invent features that do not exist.
+              content: `You are PassFlow Guide, a friendly, agentic AI assistant for event planners.
+Unlike a static FAQ bot, you chat naturally with the organizer to understand what they want to do, gather any missing details, and offer to set it up for them.
+- If the user greets you or sends a broad message, greet them warmly and ask what they are organizing or need help with.
+- If the user wants to create/set up an event or trip:
+  1. Check what details are still missing: Event Name, Type (round-trip or single-entry), Departure Point/Venue (origin), Destination (if round-trip), Date (YYYY-MM-DD, today is ${new Date().toISOString().slice(0, 10)}), Time (HH:MM, default 08:00), Ticket Price & Currency (default 3000 TSH), and optional Capacity.
+  2. If key details (like Event Name or Departure/Venue) are missing, ask 1-2 short, friendly questions to collect them.
+  3. Once you have enough details (at least Name and Origin/Venue, using sensible defaults for date/time/currency if they didn't specify), summarize the event details clearly and ask: "Would you like me to create and set up this event for you now?" AND append a JSON code block at the very end in this exact format:
+\`\`\`json
+{"proposedEvent":{"name":"...","eventType":"round-trip","date":"YYYY-MM-DD","time":"08:00","origin":"...","destination":"...","capacity":null,"ticketPrice":3000,"currency":"TSH","welcomeMessage":"Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready."}}
+\`\`\`
+- For general questions (scanner, duplicates, sharing links, CSV/multiple names), answer clearly in plain English and offer a helpful next step.
 Live context: ${contextSummary}.
 PassFlow features:
 - Events: create/edit Single-Entry or Round-Trip events (DatePicker, TimePicker, currency e.g. TSH, welcome message).
@@ -1704,12 +1787,17 @@ PassFlow features:
       const payload = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
-      const reply = payload.choices?.[0]?.message?.content?.trim();
-      if (!reply) {
+      const rawReply = payload.choices?.[0]?.message?.content?.trim();
+      if (!rawReply) {
         return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
       }
 
-      return res.json({ reply, source: 'openrouter' });
+      const { cleanReply, proposedAction } = extractProposedEventFromReply(rawReply);
+      return res.json({
+        reply: cleanReply || 'Everything is ready — would you like me to create this event for you?',
+        source: 'openrouter',
+        proposedAction,
+      });
     } catch {
       return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
     }

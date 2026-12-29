@@ -1,19 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import { HelpCircle, Send, Sparkles, X } from 'lucide-react';
-import type { AppView } from '../types';
-import { askPassFlowAssistant, type AssistContextPayload } from '../utils/db';
+import { Check, CheckCircle2, HelpCircle, Send, Sparkles, X } from 'lucide-react';
+import type { AppView, EventItem } from '../types';
+import {
+  askPassFlowAssistant,
+  type AssistContextPayload,
+  type AssistantProposedEventAction,
+} from '../utils/db';
 
 interface HelpAssistantDrawerProps {
   open: boolean;
   onClose: () => void;
   context: AssistContextPayload;
   currentView: AppView;
+  onCreateEventFromAssistant: (
+    data: Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>
+  ) => Promise<EventItem>;
+  onNavigateView: (view: AppView) => void;
 }
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  proposedAction?: AssistantProposedEventAction | null;
+  actionStatus?: 'pending' | 'creating' | 'created' | 'dismissed';
 }
 
 function renderInlineSegments(text: string): React.ReactNode[] {
@@ -135,11 +145,19 @@ const VIEW_HINTS: Record<AppView, string[]> = {
   ],
 };
 
+const THINKING_STEPS = [
+  'Thinking...',
+  'Checking workspace...',
+  'Preparing next step...',
+];
+
 export function HelpAssistantDrawer({
   open,
   onClose,
   context,
   currentView,
+  onCreateEventFromAssistant,
+  onNavigateView,
 }: HelpAssistantDrawerProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -151,7 +169,20 @@ export function HelpAssistantDrawer({
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [thinkingIdx, setThinkingIdx] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setThinkingIdx(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setThinkingIdx((i) => (i + 1) % THINKING_STEPS.length);
+    }, 1300);
+    return () => window.clearInterval(timer);
+  }, [loading]);
 
   useEffect(() => {
     if (!open) return;
@@ -194,6 +225,8 @@ export function HelpAssistantDrawer({
           id: `${Date.now()}-a`,
           role: 'assistant',
           content: res.reply,
+          proposedAction: res.proposedAction ?? null,
+          actionStatus: res.proposedAction ? 'pending' : undefined,
         },
       ]);
     } catch {
@@ -209,6 +242,53 @@ export function HelpAssistantDrawer({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleConfirmProposedEvent = async (msgId: string, action: AssistantProposedEventAction) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'creating' } : m))
+    );
+    try {
+      const created = await onCreateEventFromAssistant({
+        name: action.event.name,
+        type: action.event.eventType,
+        date: action.event.date,
+        time: action.event.time,
+        origin: action.event.origin,
+        destination: action.event.destination,
+        capacity: action.event.capacity ?? undefined,
+        ticketPrice: action.event.ticketPrice,
+        currency: action.event.currency,
+        welcomeMessage: action.event.welcomeMessage,
+      });
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'created' as const } : m)),
+        {
+          id: `${Date.now()}-done`,
+          role: 'assistant',
+          content: `All set! I've created **${created.name}** and made it your active event. You can now head to **People** to start adding travelers and issuing QR passes.`,
+        },
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'pending' as const } : m)),
+        {
+          id: `${Date.now()}-err`,
+          role: 'assistant',
+          content:
+            err instanceof Error
+              ? `I couldn't create the event yet: ${err.message}`
+              : "I couldn't create the event right now. Please try again.",
+        },
+      ]);
+    }
+  };
+
+  const handleDismissProposedEvent = (msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'dismissed' } : m))
+    );
+    inputRef.current?.focus();
   };
 
   const quickHints = VIEW_HINTS[currentView] || VIEW_HINTS.dashboard;
@@ -286,7 +366,82 @@ export function HelpAssistantDrawer({
                 }`}
               >
                 {msg.role === 'assistant' ? (
-                  <FormattedAssistantText content={msg.content} />
+                  <div className="space-y-2.5">
+                    <FormattedAssistantText content={msg.content} />
+
+                    {msg.proposedAction?.type === 'create_event' &&
+                      msg.actionStatus !== 'dismissed' && (
+                        <div className="rounded-xl border border-zinc-200 bg-white p-3 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                              Ready to set up
+                            </span>
+                            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-700">
+                              {msg.proposedAction.event.eventType === 'round-trip'
+                                ? 'Round-Trip'
+                                : 'Single-Entry'}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-semibold text-zinc-950">
+                            {msg.proposedAction.event.name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-zinc-600">
+                            {msg.proposedAction.event.origin}
+                            {msg.proposedAction.event.destination
+                              ? ` → ${msg.proposedAction.event.destination}`
+                              : ''}
+                          </p>
+                          <p className="mt-0.5 font-mono-code text-[11px] text-zinc-500">
+                            {msg.proposedAction.event.date} · {msg.proposedAction.event.time} ·{' '}
+                            {msg.proposedAction.event.currency}{' '}
+                            {msg.proposedAction.event.ticketPrice.toLocaleString()}
+                          </p>
+
+                          {msg.actionStatus === 'created' ? (
+                            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Event created &amp; active
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onNavigateView('participants');
+                                  onClose();
+                                }}
+                                className="text-[11px] font-semibold text-zinc-950 hover:underline"
+                              >
+                                Add travelers →
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={msg.actionStatus === 'creating'}
+                                onClick={() =>
+                                  void handleConfirmProposedEvent(msg.id, msg.proposedAction!)
+                                }
+                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
+                              >
+                                <Check className="h-3 w-3" />
+                                {msg.actionStatus === 'creating'
+                                  ? 'Creating event...'
+                                  : 'Yes, create & set up'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={msg.actionStatus === 'creating'}
+                                onClick={() => handleDismissProposedEvent(msg.id)}
+                                className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50"
+                              >
+                                Adjust
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                  </div>
                 ) : (
                   msg.content
                 )}
@@ -295,8 +450,14 @@ export function HelpAssistantDrawer({
           ))}
           {loading && (
             <div className="flex justify-start">
-              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-500">
-                Preparing a hint...
+              <div className="flex items-center gap-2.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600">
+                <Sparkles className="h-3.5 w-3.5 animate-pulse text-zinc-900" />
+                <span>{THINKING_STEPS[thinkingIdx]}</span>
+                <span className="inline-flex items-center gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:-0.2s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:-0.1s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400" />
+                </span>
               </div>
             </div>
           )}
@@ -313,6 +474,7 @@ export function HelpAssistantDrawer({
         >
           <div className="flex items-center gap-2">
             <input
+              ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}

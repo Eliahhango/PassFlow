@@ -331,12 +331,36 @@ export interface AssistContextPayload {
   returnedCount?: number;
 }
 
+export interface AssistantProposedEventAction {
+  type: 'create_event';
+  event: {
+    name: string;
+    eventType: 'round-trip' | 'single-entry';
+    date: string;
+    time: string;
+    origin: string;
+    destination: string;
+    capacity: number | null;
+    ticketPrice: number;
+    currency: string;
+    welcomeMessage: string;
+  };
+}
+
 export async function askPassFlowAssistant(input: {
   message: string;
   context: AssistContextPayload;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
-}): Promise<{ reply: string; source: 'openrouter' | 'local' }> {
-  return apiFetch<{ reply: string; source: 'openrouter' | 'local' }>('/api/ai/assist', {
+}): Promise<{
+  reply: string;
+  source: 'openrouter' | 'local';
+  proposedAction?: AssistantProposedEventAction | null;
+}> {
+  return apiFetch<{
+    reply: string;
+    source: 'openrouter' | 'local';
+    proposedAction?: AssistantProposedEventAction | null;
+  }>('/api/ai/assist', {
     method: 'POST',
     body: JSON.stringify(input),
   });
