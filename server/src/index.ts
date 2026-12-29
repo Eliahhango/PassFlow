@@ -1285,6 +1285,10 @@ app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     return;
   }
   const e = err as { status?: number; type?: string; message?: string };
+  if (e?.type === 'entity.too.large' || e?.status === 413) {
+    res.status(413).json({ error: 'Request body is too large.' });
+    return;
+  }
   if (e?.type === 'entity.parse.failed' || e?.status === 400) {
     res.status(400).json({ error: 'Invalid request body.' });
     return;
