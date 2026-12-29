@@ -119,6 +119,30 @@ export async function initDatabase(): Promise<void> {
       reset_at timestamptz not null
     );
 
+    create table if not exists ai_conversations (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      title text not null default 'New conversation' check (char_length(title) between 1 and 160),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+
+    create index if not exists ai_conversations_user_id_idx on ai_conversations (user_id, updated_at desc);
+
+    create table if not exists ai_messages (
+      id uuid primary key default gen_random_uuid(),
+      conversation_id uuid not null references ai_conversations(id) on delete cascade,
+      user_id uuid not null references users(id) on delete cascade,
+      role text not null check (role in ('user', 'assistant')),
+      content text not null,
+      feedback text check (feedback is null or feedback in ('up', 'down')),
+      proposed_action jsonb,
+      action_status text check (action_status is null or action_status in ('pending', 'creating', 'created', 'dismissed')),
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists ai_messages_conv_id_idx on ai_messages (conversation_id, created_at asc);
+
     create index if not exists rate_limit_hits_reset_at_idx on rate_limit_hits (reset_at);
 
     create table if not exists login_attempts (

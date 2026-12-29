@@ -1972,6 +1972,453 @@ PassFlow features:
   }
 });
 
+function buildAssistSystemPrompt(ctx: AssistContext): string {
+  const contextSummary = [
+    `Current screen: ${ctx.view || 'overview'}`,
+    ctx.eventName
+      ? `Active event: ${ctx.eventName} (${ctx.eventType || 'event'})`
+      : 'No active event selected',
+    typeof ctx.participantCount === 'number' ? `Registered: ${ctx.participantCount}` : null,
+    typeof ctx.unpaidCount === 'number' ? `Unpaid: ${ctx.unpaidCount}` : null,
+    typeof ctx.boardedCount === 'number' ? `Boarded: ${ctx.boardedCount}` : null,
+    typeof ctx.returnedCount === 'number' ? `Returned: ${ctx.returnedCount}` : null,
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return `You are PassFlow Guide, a friendly, agentic AI assistant for event planners.
+Unlike a static FAQ bot, you chat naturally with the organizer to understand what they want to do, gather any missing details, and offer to set it up for them.
+- Format responses cleanly using Markdown (headings, bold, lists, tables, inline code) when helpful.
+- If the user greets you or sends a broad message, greet them warmly and ask what they are organizing or need help with.
+- If the user wants to create/set up an event or trip:
+  1. Check what details are still missing: Event Name, Type (round-trip or single-entry), Departure Point/Venue (origin), Destination (if round-trip), Date (YYYY-MM-DD, today is ${new Date().toISOString().slice(0, 10)}), Time (HH:MM, default 08:00), Ticket Price & Currency (default 3000 TSH), and optional Capacity.
+  2. If key details (like Event Name or Departure/Venue) are missing, ask 1-2 short, friendly questions to collect them.
+  3. Once you have enough details (at least Name and Origin/Venue, using sensible defaults for date/time/currency if they didn't specify), summarize the event details clearly and ask: "Would you like me to create and set up this event for you now?" AND append a JSON code block at the very end in this exact format:
+\`\`\`json
+{"proposedEvent":{"name":"...","eventType":"round-trip","date":"YYYY-MM-DD","time":"08:00","origin":"...","destination":"...","capacity":null,"ticketPrice":3000,"currency":"TSH","welcomeMessage":"Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready."}}
+\`\`\`
+- Never tell the user an event has been created unless they confirm the action card.
+- For general questions (scanner, duplicates, sharing links, CSV/multiple names), answer clearly in plain English and offer a helpful next step.
+Live context: ${contextSummary}.
+PassFlow features:
+- Events: create/edit Single-Entry or Round-Trip events (DatePicker, TimePicker, currency e.g. TSH, welcome message).
+- People: register Single Person, Multiple Names (AI Auto-Add or Enter), or Import CSV (Name, Phone, Seat, Paid/Unpaid), Edit participant, Share Link (travelers open the link directly on any phone with NO login or app install needed), QR Pass, Export CSV.
+- Scanner: camera QR scan or manual PF-... ticket code, Departure Leg vs Return Leg toggle, instant Duplicate warning with person & time, Unpaid block, Invalid/tampered signature block, offline queue auto-sync.
+- Audit Log: filterable scan history + Export CSV.`;
+}
+
+// AI Conversation & Message Persistence (strictly scoped to req.userId)
+app.get('/api/ai/conversations', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `select id, title, created_at, updated_at
+       from ai_conversations
+       where user_id = $1
+       order by updated_at desc
+       limit 50`,
+      [req.userId]
+    );
+    return res.json({ conversations: result.rows });
+  } catch {
+    return res.status(500).json({ error: 'Could not load conversations.' });
+  }
+});
+
+app.post('/api/ai/conversations', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const title = String(req.body?.title ?? 'New conversation').trim().slice(0, 160) || 'New conversation';
+    const result = await pool.query(
+      `insert into ai_conversations (user_id, title)
+       values ($1, $2)
+       returning id, title, created_at, updated_at`,
+      [req.userId, title]
+    );
+    return res.status(201).json({ conversation: result.rows[0] });
+  } catch {
+    return res.status(500).json({ error: 'Could not create conversation.' });
+  }
+});
+
+app.patch('/api/ai/conversations/:id', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const title = String(req.body?.title ?? '').trim().slice(0, 160);
+    if (!title) {
+      return res.status(400).json({ error: 'Conversation title is required.' });
+    }
+    const result = await pool.query(
+      `update ai_conversations
+       set title = $1, updated_at = now()
+       where id = $2 and user_id = $3
+       returning id, title, created_at, updated_at`,
+      [title, req.params.id, req.userId]
+    );
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
+    return res.json({ conversation: result.rows[0] });
+  } catch {
+    return res.status(500).json({ error: 'Could not rename conversation.' });
+  }
+});
+
+app.delete('/api/ai/conversations/:id', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      'delete from ai_conversations where id = $1 and user_id = $2',
+      [req.params.id, req.userId]
+    );
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not delete conversation.' });
+  }
+});
+
+app.get('/api/ai/conversations/:id/messages', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const convCheck = await pool.query(
+      'select id from ai_conversations where id = $1 and user_id = $2',
+      [req.params.id, req.userId]
+    );
+    if (!convCheck.rowCount) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
+    const result = await pool.query(
+      `select id, role, content, feedback, proposed_action, action_status, created_at
+       from ai_messages
+       where conversation_id = $1 and user_id = $2
+       order by created_at asc, id asc`,
+      [req.params.id, req.userId]
+    );
+    return res.json({ messages: result.rows });
+  } catch {
+    return res.status(500).json({ error: 'Could not load messages.' });
+  }
+});
+
+app.delete('/api/ai/conversations/:id/messages', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const convCheck = await pool.query(
+      'select id from ai_conversations where id = $1 and user_id = $2',
+      [req.params.id, req.userId]
+    );
+    if (!convCheck.rowCount) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
+    await pool.query('delete from ai_messages where conversation_id = $1 and user_id = $2', [
+      req.params.id,
+      req.userId,
+    ]);
+    await pool.query(
+      "update ai_conversations set title = 'New conversation', updated_at = now() where id = $1 and user_id = $2",
+      [req.params.id, req.userId]
+    );
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not clear conversation.' });
+  }
+});
+
+app.patch('/api/ai/messages/:id/feedback', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const fb = req.body?.feedback;
+    if (fb !== null && fb !== 'up' && fb !== 'down') {
+      return res.status(400).json({ error: 'Invalid feedback value.' });
+    }
+    const result = await pool.query(
+      `update ai_messages
+       set feedback = $1
+       where id = $2 and user_id = $3
+       returning id, feedback`,
+      [fb, req.params.id, req.userId]
+    );
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+    return res.json({ message: result.rows[0] });
+  } catch {
+    return res.status(500).json({ error: 'Could not save feedback.' });
+  }
+});
+
+app.patch('/api/ai/messages/:id/action-status', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const status = req.body?.actionStatus;
+    if (status !== 'created' && status !== 'dismissed' && status !== 'pending') {
+      return res.status(400).json({ error: 'Invalid action status.' });
+    }
+    const result = await pool.query(
+      `update ai_messages
+       set action_status = $1
+       where id = $2 and user_id = $3
+       returning id, action_status`,
+      [status, req.params.id, req.userId]
+    );
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Message not found.' });
+    }
+    return res.json({ message: result.rows[0] });
+  } catch {
+    return res.status(500).json({ error: 'Could not update action status.' });
+  }
+});
+
+// Streaming SSE Assistant Endpoint
+app.post('/api/ai/assist/stream', requireAuth, async (req: AuthedRequest, res) => {
+  const message = String(req.body?.message ?? '').trim();
+  if (!message) {
+    return res.status(400).json({ error: 'Please enter a message.' });
+  }
+  if (message.length > 4000) {
+    return res.status(400).json({ error: 'Message is too long (max 4000 characters).' });
+  }
+
+  const conversationId =
+    typeof req.body?.conversationId === 'string' && req.body.conversationId.trim()
+      ? req.body.conversationId.trim()
+      : null;
+  const truncateFromMessageId =
+    typeof req.body?.truncateFromMessageId === 'string' && req.body.truncateFromMessageId.trim()
+      ? req.body.truncateFromMessageId.trim()
+      : null;
+  const skipUserInsert = Boolean(req.body?.skipUserInsert);
+
+  let activeConvId = conversationId;
+  let conversationTitle: string | undefined;
+
+  if (activeConvId) {
+    const convRes = await pool.query(
+      'select id, title from ai_conversations where id = $1 and user_id = $2',
+      [activeConvId, req.userId]
+    );
+    if (!convRes.rowCount) {
+      return res.status(404).json({ error: 'Conversation not found.' });
+    }
+    conversationTitle = String(convRes.rows[0].title);
+
+    if (truncateFromMessageId) {
+      const targetRes = await pool.query(
+        'select created_at from ai_messages where id = $1 and conversation_id = $2 and user_id = $3',
+        [truncateFromMessageId, activeConvId, req.userId]
+      );
+      if (targetRes.rowCount) {
+        await pool.query(
+          'delete from ai_messages where conversation_id = $1 and user_id = $2 and created_at >= $3',
+          [activeConvId, req.userId, targetRes.rows[0].created_at]
+        );
+      }
+    }
+  } else {
+    const autoTitle = message.replace(/\s+/g, ' ').slice(0, 48) || 'New conversation';
+    const createdConv = await pool.query(
+      'insert into ai_conversations (user_id, title) values ($1, $2) returning id, title',
+      [req.userId, autoTitle]
+    );
+    activeConvId = createdConv.rows[0].id;
+    conversationTitle = createdConv.rows[0].title;
+  }
+
+  let savedUserMessageId: string | null = null;
+  if (!skipUserInsert && activeConvId) {
+    const uRes = await pool.query(
+      `insert into ai_messages (conversation_id, user_id, role, content)
+       values ($1, $2, 'user', $3)
+       returning id`,
+      [activeConvId, req.userId, message]
+    );
+    savedUserMessageId = uRes.rows[0].id;
+    if (conversationTitle === 'New conversation') {
+      const autoTitle = message.replace(/\s+/g, ' ').slice(0, 48) || 'New conversation';
+      await pool.query(
+        'update ai_conversations set title = $1, updated_at = now() where id = $2 and user_id = $3',
+        [autoTitle, activeConvId, req.userId]
+      );
+      conversationTitle = autoTitle;
+    } else {
+      await pool.query('update ai_conversations set updated_at = now() where id = $1 and user_id = $2', [
+        activeConvId,
+        req.userId,
+      ]);
+    }
+  }
+
+  const ctx: AssistContext =
+    req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
+  const historyRaw = Array.isArray(req.body?.history) ? req.body.history : [];
+  const history = historyRaw
+    .slice(-10)
+    .filter(
+      (m: unknown): m is { role: 'user' | 'assistant'; content: string } =>
+        Boolean(m) &&
+        typeof m === 'object' &&
+        ((m as { role?: string }).role === 'user' ||
+          (m as { role?: string }).role === 'assistant') &&
+        typeof (m as { content?: unknown }).content === 'string'
+    )
+    .map((m: { role: 'user' | 'assistant'; content: string }) => ({
+      role: m.role,
+      content: m.content.slice(0, 1200),
+    }));
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendSse = (event: string, data: Record<string, unknown>) => {
+    if (res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  const abortController = new AbortController();
+  let clientClosed = false;
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abortController.abort();
+    }
+  });
+
+  const finalizeAndSave = async (
+    rawReply: string,
+    source: 'openrouter' | 'local',
+    explicitAction?: AssistantProposedEventAction | null
+  ) => {
+    const extracted = explicitAction
+      ? { cleanReply: rawReply.trim(), proposedAction: explicitAction }
+      : extractProposedEventFromReply(rawReply);
+    const finalReply =
+      extracted.cleanReply || 'Everything is ready — would you like me to create this event for you?';
+
+    let savedAssistantId: string | null = null;
+    if (activeConvId && finalReply) {
+      const aRes = await pool.query(
+        `insert into ai_messages (conversation_id, user_id, role, content, proposed_action, action_status)
+         values ($1, $2, 'assistant', $3, $4, $5)
+         returning id`,
+        [
+          activeConvId,
+          req.userId,
+          finalReply,
+          extracted.proposedAction ? JSON.stringify(extracted.proposedAction) : null,
+          extracted.proposedAction ? 'pending' : null,
+        ]
+      );
+      savedAssistantId = aRes.rows[0].id;
+      await pool.query('update ai_conversations set updated_at = now() where id = $1 and user_id = $2', [
+        activeConvId,
+        req.userId,
+      ]);
+    }
+
+    sendSse('done', {
+      conversationId: activeConvId,
+      conversationTitle,
+      userMessageId: savedUserMessageId,
+      assistantMessageId: savedAssistantId,
+      reply: finalReply,
+      source,
+      proposedAction: extracted.proposedAction,
+    });
+    if (!res.writableEnded) res.end();
+  };
+
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) {
+    const fb = localPassFlowHint(message, ctx, history);
+    sendSse('delta', { delta: fb.reply });
+    await finalizeAndSave(fb.reply, 'local', fb.proposedAction);
+    return;
+  }
+
+  try {
+    const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.any([abortController.signal, AbortSignal.timeout(20000)]),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://passflow.eliflix.space',
+        'X-Title': 'PassFlow',
+      },
+      body: JSON.stringify({
+        model: 'openrouter/free',
+        stream: true,
+        temperature: 0.35,
+        max_tokens: 700,
+        messages: [
+          { role: 'system', content: buildAssistSystemPrompt(ctx) },
+          ...history,
+          ...(skipUserInsert ? [] : [{ role: 'user' as const, content: message }]),
+        ],
+      }),
+    });
+
+    if (!upstream.ok || !upstream.body) {
+      if (clientClosed) return;
+      const fb = localPassFlowHint(message, ctx, history);
+      sendSse('delta', { delta: fb.reply });
+      await finalizeAndSave(fb.reply, 'local', fb.proposedAction);
+      return;
+    }
+
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullText = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (clientClosed) return;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payloadStr = line.slice(5).trim();
+        if (!payloadStr || payloadStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(payloadStr) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) {
+            fullText += delta;
+            // Hide trailing JSON proposedEvent block while streaming
+            const fenceIdx = fullText.indexOf('```json');
+            if (fenceIdx === -1) {
+              sendSse('delta', { delta });
+            }
+          }
+        } catch {
+          // Ignore malformed SSE chunk
+        }
+      }
+    }
+
+    if (clientClosed) return;
+    if (!fullText.trim()) {
+      const fb = localPassFlowHint(message, ctx, history);
+      sendSse('delta', { delta: fb.reply });
+      await finalizeAndSave(fb.reply, 'local', fb.proposedAction);
+      return;
+    }
+
+    await finalizeAndSave(fullText, 'openrouter');
+  } catch {
+    if (clientClosed) return;
+    const fb = localPassFlowHint(message, ctx, history);
+    sendSse('delta', { delta: fb.reply });
+    await finalizeAndSave(fb.reply, 'local', fb.proposedAction);
+  }
+});
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });

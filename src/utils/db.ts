@@ -1,4 +1,4 @@
-import { apiFetch } from '../lib/api';
+import { API_BASE_URL, ApiError, apiFetch, getAuthToken } from '../lib/api';
 import type {
   AppState,
   EventItem,
@@ -364,4 +364,187 @@ export async function askPassFlowAssistant(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiMessageRecord {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  feedback?: 'up' | 'down' | null;
+  proposed_action?: AssistantProposedEventAction | null;
+  action_status?: 'pending' | 'creating' | 'created' | 'dismissed' | null;
+  created_at: string;
+}
+
+export async function listAiConversations(): Promise<AiConversation[]> {
+  const res = await apiFetch<{ conversations: AiConversation[] }>('/api/ai/conversations');
+  return res.conversations;
+}
+
+export async function createAiConversation(title?: string): Promise<AiConversation> {
+  const res = await apiFetch<{ conversation: AiConversation }>('/api/ai/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  });
+  return res.conversation;
+}
+
+export async function renameAiConversation(id: string, title: string): Promise<AiConversation> {
+  const res = await apiFetch<{ conversation: AiConversation }>(`/api/ai/conversations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  });
+  return res.conversation;
+}
+
+export async function deleteAiConversation(id: string): Promise<void> {
+  await apiFetch(`/api/ai/conversations/${id}`, { method: 'DELETE' });
+}
+
+export async function fetchAiMessages(conversationId: string): Promise<AiMessageRecord[]> {
+  const res = await apiFetch<{ messages: AiMessageRecord[] }>(
+    `/api/ai/conversations/${conversationId}/messages`
+  );
+  return res.messages;
+}
+
+export async function clearAiConversationMessages(conversationId: string): Promise<void> {
+  await apiFetch(`/api/ai/conversations/${conversationId}/messages`, { method: 'DELETE' });
+}
+
+export async function updateAiMessageFeedback(
+  messageId: string,
+  feedback: 'up' | 'down' | null
+): Promise<void> {
+  await apiFetch(`/api/ai/messages/${messageId}/feedback`, {
+    method: 'PATCH',
+    body: JSON.stringify({ feedback }),
+  });
+}
+
+export async function updateAiMessageActionStatus(
+  messageId: string,
+  actionStatus: 'pending' | 'created' | 'dismissed'
+): Promise<void> {
+  await apiFetch(`/api/ai/messages/${messageId}/action-status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ actionStatus }),
+  });
+}
+
+export interface StreamDonePayload {
+  conversationId: string;
+  conversationTitle?: string;
+  userMessageId: string | null;
+  assistantMessageId: string | null;
+  reply: string;
+  source: 'openrouter' | 'local';
+  proposedAction?: AssistantProposedEventAction | null;
+}
+
+export async function streamPassFlowAssistant(input: {
+  message: string;
+  conversationId?: string | null;
+  truncateFromMessageId?: string | null;
+  skipUserInsert?: boolean;
+  context: AssistContextPayload;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  signal?: AbortSignal;
+  onDelta: (delta: string) => void;
+  onDone: (payload: StreamDonePayload) => void;
+}): Promise<void> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/ai/assist/stream`, {
+      method: 'POST',
+      headers,
+      signal: input.signal,
+      body: JSON.stringify({
+        message: input.message,
+        conversationId: input.conversationId ?? undefined,
+        truncateFromMessageId: input.truncateFromMessageId ?? undefined,
+        skipUserInsert: input.skipUserInsert ?? false,
+        context: input.context,
+        history: input.history,
+      }),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Unable to reach PassFlow Guide. Please check your internet connection.',
+      0,
+      {}
+    );
+  }
+
+  if (!res.ok || !res.body) {
+    let errMsg = `Request failed (${res.status})`;
+    try {
+      const json = (await res.json()) as { error?: string };
+      if (json.error) errMsg = json.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(errMsg, res.status, {});
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let currentEvent = 'message';
+  let doneReceived = false;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trimEnd();
+      if (!line) {
+        currentEvent = 'message';
+        continue;
+      }
+      if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        const dataStr = line.slice(5).trim();
+        if (!dataStr) continue;
+        try {
+          const parsed = JSON.parse(dataStr) as Record<string, unknown>;
+          if (currentEvent === 'delta' && typeof parsed.delta === 'string') {
+            input.onDelta(parsed.delta);
+          } else if (currentEvent === 'done') {
+            doneReceived = true;
+            input.onDone(parsed as unknown as StreamDonePayload);
+          }
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      }
+    }
+  }
+
+  if (!doneReceived && !input.signal?.aborted) {
+    throw new ApiError('Response stream ended unexpectedly. Please retry.', 0, {});
+  }
 }
