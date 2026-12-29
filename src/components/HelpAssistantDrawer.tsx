@@ -17,7 +17,6 @@ import {
   Plus,
   RotateCcw,
   Send,
-  Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
@@ -26,6 +25,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { GuideLogoIcon } from './GuideLogoIcon';
 import type { AppView, EventItem } from '../types';
 import {
   clearAiConversationMessages,
@@ -753,7 +753,7 @@ export function HelpAssistantDrawer({
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white">
-              <Sparkles className="h-3.5 w-3.5" />
+              <GuideLogoIcon className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -1060,7 +1060,7 @@ export function HelpAssistantDrawer({
                   <div className="space-y-2.5">
                     {msg.isStreaming && !msg.content ? (
                       <div className="flex items-center gap-2 text-xs text-zinc-600">
-                        <Sparkles className="h-3.5 w-3.5 animate-pulse text-zinc-900" />
+                        <GuideLogoIcon className="h-3.5 w-3.5 animate-pulse text-zinc-900" />
                         <span>{THINKING_STEPS[thinkingIdx]}</span>
                         <span className="inline-flex items-center gap-1" aria-hidden="true">
                           <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:-0.2s]" />

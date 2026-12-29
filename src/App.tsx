@@ -8,7 +8,6 @@ import {
   QrCode,
   RefreshCw,
   ScanLine,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
@@ -20,6 +19,7 @@ import {
 } from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
+import { GuideLogoIcon } from './components/GuideLogoIcon';
 import { HelpAssistantDrawer } from './components/HelpAssistantDrawer';
 import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { LandingPage } from './components/LandingPage';
@@ -1174,7 +1174,7 @@ export function App() {
               title="Ask PassFlow Guide for hints"
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
             >
-              <Sparkles className="h-3.5 w-3.5 text-zinc-700" />
+              <GuideLogoIcon className="h-3.5 w-3.5 text-zinc-800" />
               <span className="hidden sm:inline">Ask Guide</span>
             </button>
             <button
