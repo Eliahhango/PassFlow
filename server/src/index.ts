@@ -1580,6 +1580,27 @@ interface AssistContext {
   returnedCount?: number;
 }
 
+function extractNumberedOrListedNames(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const m = /^(?:\d+[.)]\s+|[-*•]\s+)(.+)$/.exec(line);
+    if (!m) continue;
+    // Normalize dots between initials like "Abdulrazaq.B.Faraji" -> "Abdulrazaq B. Faraji"
+    const spaced = m[1].replace(/\.([A-Za-z])/g, '. $1').replace(/([A-Za-z])\./g, '$1. ');
+    const clean = normalizePersonNameServer(spaced);
+    if (!clean || clean.length > 160) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out.slice(0, 200);
+}
+
 function extractEventFromConversation(
   history: Array<{ role: 'user' | 'assistant'; content: string }>,
   currentMessage: string
@@ -1596,7 +1617,7 @@ function extractEventFromConversation(
   const lower = combined.toLowerCase();
 
   const wantsEvent =
-    /\b(create|make|set\s*up|add|new|organize|organise|start|plan)\b[\s\S]{0,40}\b(event|trip|journey|tour|bus)\b/i.test(
+    /\b(create|make|set\s*up|add|new|organize|organise|start|plan)\b[\s\S]{0,40}\b(event|trip|journey|tour|tout|bus)\b/i.test(
       combined
     ) ||
     (/\bname\s+(?:is|:)\s*/i.test(combined) && /\bfrom\s+.+?\s+to\s+/i.test(combined));
@@ -1605,30 +1626,37 @@ function extractEventFromConversation(
     return { isCreatingEvent: false, proposedAction: null };
   }
 
-  let name = '';
-  const nameMatch =
-    /(?:event\s+name|trip\s+name|name)\s*(?:is|:|=)\s*["']?([^,\n.;]+)["']?/i.exec(combined) ||
-    /(?:called|named|titled)\s+["']?([^,\n.;]+)["']?/i.exec(combined);
-  if (nameMatch) {
-    name = nameMatch[1].trim().slice(0, 160);
-  }
-
   let origin = '';
   let destination = '';
   const routeMatch =
-    /\bfrom\s+([^,\n]+?)\s+to\s+([^,\n]+?)(?=\s+(?:on|at|date|time|price|ticket|capacity|for)\b|[,.]|$)/i.exec(
+    /\bfrom\s+([A-Za-z0-9\s.'-]{1,60}?)\s+to\s+([A-Za-z0-9\s.'-]{1,60}?)(?=\s+(?:on|at|date|time|price|ticket|capacity|total|here|with|for|tomorrow|tommorow|today|\d)\b|[,\n.;]|$)/i.exec(
       combined
     );
   if (routeMatch) {
-    origin = routeMatch[1].trim().slice(0, 200);
-    destination = routeMatch[2].trim().slice(0, 200);
+    origin = normalizePersonNameServer(routeMatch[1]).slice(0, 200);
+    destination = normalizePersonNameServer(routeMatch[2]).slice(0, 200);
   } else {
     const originMatch = /(?:origin|departure(?:\s+point)?|venue|from)\s*(?:is|:|=)\s*([^,\n.;]+)/i.exec(
       combined
     );
-    if (originMatch) origin = originMatch[1].trim().slice(0, 200);
+    if (originMatch) origin = normalizePersonNameServer(originMatch[1]).slice(0, 200);
     const destMatch = /(?:destination|to)\s*(?:is|:|=)\s*([^,\n.;]+)/i.exec(combined);
-    if (destMatch) destination = destMatch[1].trim().slice(0, 200);
+    if (destMatch) destination = normalizePersonNameServer(destMatch[1]).slice(0, 200);
+  }
+
+  let name = '';
+  const nameMatch =
+    /(?:event\s+name|trip\s+name|name)\s*(?:is|:|=)\s*["']?([^,\n.;]+)["']?/i.exec(combined) ||
+    /(?:called|named|titled)\s+["']?([^,\n.;]+)["']?/i.exec(combined) ||
+    /\babout\s+([A-Za-z0-9\s&'-]{3,60}?)(?=\s+(?:total|totakl|capacity|people|from|on|at|for|with|but|tomorrow|tommorow|today|\d)\b|[,\n.;]|$)/i.exec(
+      combined
+    );
+  if (nameMatch) {
+    name = normalizePersonNameServer(nameMatch[1]).slice(0, 160);
+  } else if (origin && destination) {
+    name = `${origin} to ${destination}`;
+  } else if (origin) {
+    name = `${origin} Event`;
   }
 
   if (!name || !origin) {
@@ -1646,7 +1674,13 @@ function extractEventFromConversation(
     /\bsingle[\s-]?entry\b|\bone[\s-]?way\b/i.test(lower) ? 'single-entry' : 'round-trip';
 
   const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(combined);
-  const date = dateMatch ? dateMatch[1] : new Date().toISOString().slice(0, 10);
+  let date = new Date().toISOString().slice(0, 10);
+  if (dateMatch) {
+    date = dateMatch[1];
+  } else if (/\b(tomorrow|tommorow|kesho)\b/i.test(lower)) {
+    const tmr = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    date = tmr.toISOString().slice(0, 10);
+  }
 
   const timeMatch = /\b(\d{1,2}):(\d{2})\b/.exec(combined);
   const time = timeMatch
@@ -1660,8 +1694,13 @@ function extractEventFromConversation(
   const ticketPrice = priceMatch ? Number(priceMatch[1].replace(/,/g, '')) : 3000;
   const currency = priceMatch?.[2] ? priceMatch[2].toUpperCase() : 'TSH';
 
-  const capMatch = /\bcapacity\s*(?:is|of|:|=)?\s*(\d+)\b/i.exec(combined);
+  const capMatch =
+    /\b(?:capacity|total\s+people|totakl\s+people|max\s+people)\s*(?:is|of|:|=)?\s*(\d+)\b/i.exec(
+      combined
+    ) || /\b(\d+)\s+people\b/i.exec(combined);
   const capacity = capMatch ? Number(capMatch[1]) : null;
+
+  const initialTravelers = extractNumberedOrListedNames(combined);
 
   return {
     isCreatingEvent: true,
@@ -1679,6 +1718,7 @@ function extractEventFromConversation(
         currency,
         welcomeMessage:
           'Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready.',
+        ...(initialTravelers.length > 0 ? { initialTravelers } : {}),
       },
     },
   };
@@ -1857,8 +1897,13 @@ function localPassFlowHint(
     if (eventExtraction.proposedAction) {
       const ev = eventExtraction.proposedAction.event;
       const routeText = ev.destination ? `${ev.origin} → ${ev.destination}` : ev.origin;
+      const capText = ev.capacity ? `, capacity **${ev.capacity}**` : '';
+      const travelersNote =
+        ev.initialTravelers && ev.initialTravelers.length > 0
+          ? ` I also extracted **${ev.initialTravelers.length} travelers** from your list.`
+          : '';
       return {
-        reply: `I have all the details ready for **${ev.name}** (${routeText} on **${ev.date}** at **${ev.time}**, **${ev.currency} ${ev.ticketPrice.toLocaleString()}**). Would you like me to create and set up this event for you now?`,
+        reply: `I have all the details ready for **${ev.name}** (${routeText} on **${ev.date}** at **${ev.time}**${capText}, **${ev.currency} ${ev.ticketPrice.toLocaleString()}**).${travelersNote} Would you like me to create and set up this event for you now?`,
         proposedAction: eventExtraction.proposedAction,
       };
     }
@@ -1938,6 +1983,7 @@ interface AssistantProposedEventAction {
     ticketPrice: number;
     currency: string;
     welcomeMessage: string;
+    initialTravelers?: string[];
   };
 }
 

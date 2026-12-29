@@ -681,14 +681,27 @@ export function HelpAssistantDrawer({
       if (msgId.length === 36) {
         void updateAiMessageActionStatus(msgId, 'created').catch(() => undefined);
       }
-      setMessages((prev) => [
-        ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'created' as const } : m)),
-        {
-          id: `${Date.now()}-done`,
-          role: 'assistant',
-          content: `Confirmed! **${created.name}** is now created and active in your workspace.\n\nWould you like to add travelers to **${created.name}** now? Let me know if you'll send **one name per person**, **two names per person**, or full names — you can paste as many names as you want right here!`,
-        },
-      ]);
+      const initialNames = action.event.initialTravelers ?? [];
+      if (initialNames.length > 0) {
+        const addedCount = await onAddParticipantsFromAssistant(initialNames, 'paid');
+        setMessages((prev) => [
+          ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'created' as const } : m)),
+          {
+            id: `${Date.now()}-done`,
+            role: 'assistant',
+            content: `Confirmed! **${created.name}** is now created and active, and I've added all **${addedCount} travelers** with unique signed QR passes! You can paste more names anytime if you have additional travelers.`,
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'created' as const } : m)),
+          {
+            id: `${Date.now()}-done`,
+            role: 'assistant',
+            content: `Confirmed! **${created.name}** is now created and active in your workspace.\n\nWould you like to add travelers to **${created.name}** now? Let me know if you'll send **one name per person**, **two names per person**, or full names — you can paste as many names as you want right here!`,
+          },
+        ]);
+      }
     } catch (err) {
       setMessages((prev) => [
         ...prev.map((m) => (m.id === msgId ? { ...m, actionStatus: 'pending' as const } : m)),
@@ -1109,7 +1122,17 @@ export function HelpAssistantDrawer({
                             {msg.proposedAction.event.date} · {msg.proposedAction.event.time} ·{' '}
                             {msg.proposedAction.event.currency}{' '}
                             {msg.proposedAction.event.ticketPrice.toLocaleString()}
+                            {msg.proposedAction.event.capacity
+                              ? ` · Cap ${msg.proposedAction.event.capacity}`
+                              : ''}
                           </p>
+                          {msg.proposedAction.event.initialTravelers &&
+                            msg.proposedAction.event.initialTravelers.length > 0 && (
+                              <p className="mt-1 text-[11px] font-medium text-zinc-700">
+                                + {msg.proposedAction.event.initialTravelers.length} travelers ready
+                                to add with QR passes
+                              </p>
+                            )}
 
                           {msg.actionStatus === 'created' ? (
                             <div className="mt-2.5 space-y-2 border-t border-zinc-100 pt-2">

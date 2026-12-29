@@ -344,6 +344,7 @@ export interface AssistantProposedEventAction {
     ticketPrice: number;
     currency: string;
     welcomeMessage: string;
+    initialTravelers?: string[];
   };
 }
 

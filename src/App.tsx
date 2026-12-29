@@ -566,8 +566,8 @@ export function App() {
     paymentStatus: 'paid' | 'unpaid'
   ): Promise<number> => {
     const targetEvent =
-      state.events.find((e) => e.id === state.activeEventId) ??
       lastAssistantEventRef.current ??
+      state.events.find((e) => e.id === state.activeEventId) ??
       state.events[0] ??
       null;
     if (!targetEvent || names.length === 0) {
