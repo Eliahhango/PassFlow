@@ -10,7 +10,9 @@ export const pool = new Pool({
   connectionString,
   ssl:
     process.env.DATABASE_SSL === 'true'
-      ? { rejectUnauthorized: false }
+      ? {
+          rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+        }
       : undefined,
   max: 10,
   idleTimeoutMillis: 30000,
@@ -31,6 +33,21 @@ export async function initDatabase(): Promise<void> {
     );
 
     alter table users add column if not exists token_version integer not null default 0;
+    alter table users add column if not exists google_sub text;
+    alter table users add column if not exists failed_login_attempts integer not null default 0;
+    alter table users add column if not exists locked_until timestamptz;
+    create unique index if not exists users_google_sub_idx on users (google_sub) where google_sub is not null;
+
+    create table if not exists password_resets (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references users(id) on delete cascade,
+      token_hash text not null unique,
+      expires_at timestamptz not null,
+      used_at timestamptz,
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists password_resets_user_id_idx on password_resets (user_id);
 
     create table if not exists events (
       id uuid primary key default gen_random_uuid(),

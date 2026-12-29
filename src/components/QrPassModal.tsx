@@ -124,12 +124,12 @@ export function QrPassModal({
           </button>
         </div>
 
-        {/* Traveller Details */}
+        {/* Traveler Details */}
         <div className="px-5 pt-4 pb-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                Traveller
+                Traveler
               </p>
               <p className="text-base font-semibold text-zinc-950">{participant.name}</p>
               <p className="text-xs text-zinc-500">

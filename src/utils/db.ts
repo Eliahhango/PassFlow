@@ -257,3 +257,57 @@ export async function fetchPublicTicket(token: string): Promise<SharedTicketData
   );
   return res.ticket;
 }
+
+export type ScanResultKind = 'verified' | 'duplicate' | 'unpaid' | 'fake' | 'not_found';
+
+export interface ServerScanResult {
+  outcome: ScanOutcome;
+  kind: ScanResultKind;
+  token: string;
+  mode: ScanMode;
+  timestamp: string;
+  message: string;
+  reason: string | null;
+  participant: Participant | null;
+  firstScanAt: string | null;
+  log: ScanLogEntry | null;
+}
+
+interface ServerScanResponse {
+  outcome: ScanOutcome;
+  kind: ScanResultKind;
+  token: string;
+  mode: ScanMode;
+  timestamp: string;
+  message: string;
+  reason: string | null;
+  participant: ParticipantRow | null;
+  firstScanAt: string | null;
+  log: ScanLogRow | null;
+}
+
+export async function scanTicketInDb(
+  eventId: string,
+  rawInput: string,
+  mode: ScanMode
+): Promise<ServerScanResult> {
+  const res = await apiFetch<ServerScanResponse>(
+    `/api/events/${encodeURIComponent(eventId)}/scan`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ rawInput, mode }),
+    }
+  );
+  return {
+    outcome: res.outcome,
+    kind: res.kind,
+    token: res.token,
+    mode: res.mode,
+    timestamp: res.timestamp,
+    message: res.message,
+    reason: res.reason,
+    participant: res.participant ? mapParticipantRow(res.participant) : null,
+    firstScanAt: res.firstScanAt,
+    log: res.log ? mapScanLogRow(res.log) : null,
+  };
+}

@@ -3,15 +3,18 @@ import jwt from 'jsonwebtoken';
 import { pool } from './db.js';
 
 const rawSecret = process.env.JWT_SECRET;
-if (!rawSecret && process.env.NODE_ENV === 'production') {
-  throw new Error('JWT_SECRET environment variable is required in production.');
+const isDevelopment = process.env.NODE_ENV === 'development';
+if (!rawSecret && !isDevelopment) {
+  throw new Error('JWT_SECRET environment variable is required.');
 }
 const JWT_SECRET = rawSecret || 'passflow-local-dev-secret-only';
+
+const TOKEN_TTL = '12h';
 
 export interface AuthTokenPayload {
   userId: string;
   email: string;
-  tv?: number;
+  tv: number;
 }
 
 export interface AuthedRequest extends Request {
@@ -19,7 +22,7 @@ export interface AuthedRequest extends Request {
 }
 
 export function signAuthToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '14d' });
+  return jwt.sign(payload, JWT_SECRET, { algorithm: 'HS256', expiresIn: TOKEN_TTL });
 }
 
 export async function requireAuth(
@@ -35,8 +38,8 @@ export async function requireAuth(
 
   const token = header.slice('Bearer '.length).trim();
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthTokenPayload;
-    if (!decoded.userId) {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthTokenPayload;
+    if (!decoded.userId || typeof decoded.tv !== 'number') {
       res.status(401).json({ error: 'Invalid session. Please sign in again.' });
       return;
     }
@@ -49,7 +52,7 @@ export async function requireAuth(
       return;
     }
     const dbTv = Number(userRes.rows[0].token_version ?? 0);
-    if (typeof decoded.tv === 'number' && decoded.tv !== dbTv) {
+    if (decoded.tv !== dbTv) {
       res.status(401).json({ error: 'Session expired. Please sign in again.' });
       return;
     }

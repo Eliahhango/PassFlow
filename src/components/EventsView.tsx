@@ -288,7 +288,7 @@ export function EventsView({
 
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-zinc-700">
-                Traveller Welcome Message (shown on shared ticket link)
+                Traveler Welcome Message (shown on shared ticket link)
               </label>
               <textarea
                 rows={2}
@@ -537,7 +537,7 @@ export function EventsView({
                   {selectedEvent.welcomeMessage && (
                     <div className="rounded-lg border border-zinc-200/80 p-3 sm:col-span-2">
                       <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-                        Traveller Welcome Message
+                        Traveler Welcome Message
                       </p>
                       <p className="mt-1 leading-relaxed text-zinc-700">
                         {selectedEvent.welcomeMessage}
@@ -704,7 +704,7 @@ export function EventsView({
 
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-zinc-700">
-                      Traveller Welcome Message
+                      Traveler Welcome Message
                     </label>
                     <textarea
                       rows={2}

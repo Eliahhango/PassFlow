@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
+  Menu,
   Moon,
   QrCode,
   RotateCcw,
   ShieldCheck,
   Sun,
+  X,
 } from 'lucide-react';
+import { GateDemoModal } from './GateDemoModal';
 
 interface LandingPageProps {
   isAuthenticated: boolean;
@@ -28,7 +31,7 @@ const PILLARS: {
     key: 'events',
     title: 'Event & Trip Setup',
     description:
-      'Create single-entry events or round-trip journeys with custom ticket pricing, capacity limits, and welcome messages for travellers.',
+      'Create single-entry events or round-trip journeys with custom ticket pricing, capacity limits, and welcome messages for travelers.',
   },
   {
     key: 'passes',
@@ -44,8 +47,10 @@ const PILLARS: {
   },
 ];
 
-export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingPageProps) {
+export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo }: LandingPageProps) {
   const [activePillar, setActivePillar] = useState<PillarKey>('events');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [gateDemoOpen, setGateDemoOpen] = useState(false);
   const [theme, setTheme] = useState<LandingTheme>(() => {
     if (typeof window === 'undefined') return 'dark';
     const saved = localStorage.getItem('passflow_landing_theme');
@@ -53,6 +58,26 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
   });
 
   const isDark = theme === 'dark';
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
+  const handleMobileNavigate = (path: string) => {
+    setMobileMenuOpen(false);
+    onNavigate(path);
+  };
 
   const toggleTheme = () => {
     const next: LandingTheme = isDark ? 'light' : 'dark';
@@ -138,8 +163,8 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={isDark ? 'Switch to white mode' : 'Switch to dark mode'}
-              title={isDark ? 'White mode' : 'Dark mode'}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Light mode' : 'Dark mode'}
               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
@@ -179,9 +204,142 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                 <ChevronRight className="h-3.5 w-3.5" />
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label="Toggle navigation menu"
+              className={`flex h-10 w-10 items-center justify-center rounded-lg border transition md:hidden ${
+                isDark
+                  ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:text-zinc-950'
+              }`}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
           </div>
         </div>
       </header>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 top-16 z-30 md:hidden">
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+          />
+          <nav
+            id="mobile-nav-drawer"
+            aria-label="Mobile navigation"
+            className={`relative z-10 max-h-[calc(100vh-4rem)] overflow-y-auto border-b px-5 py-5 shadow-lg ${
+              isDark
+                ? 'border-white/[0.08] bg-[#121212] text-white/90'
+                : 'border-zinc-200 bg-[#FAFAFA] text-zinc-950'
+            }`}
+          >
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => handleMobileNavigate('/how-it-works')}
+                className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium transition ${
+                  isDark ? 'text-white/85 hover:bg-white/[0.06]' : 'text-zinc-800 hover:bg-zinc-100'
+                }`}
+              >
+                <span>How it works</span>
+                <ChevronRight className="h-4 w-4 opacity-40" />
+              </button>
+              <a
+                href="#workflow"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-sm font-medium transition ${
+                  isDark ? 'text-white/85 hover:bg-white/[0.06]' : 'text-zinc-800 hover:bg-zinc-100'
+                }`}
+              >
+                <span>Workflow</span>
+                <ChevronRight className="h-4 w-4 opacity-40" />
+              </a>
+              <a
+                href="#verification"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-sm font-medium transition ${
+                  isDark ? 'text-white/85 hover:bg-white/[0.06]' : 'text-zinc-800 hover:bg-zinc-100'
+                }`}
+              >
+                <span>Verification</span>
+                <ChevronRight className="h-4 w-4 opacity-40" />
+              </a>
+              <button
+                type="button"
+                onClick={() => handleMobileNavigate('/security')}
+                className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium transition ${
+                  isDark ? 'text-white/85 hover:bg-white/[0.06]' : 'text-zinc-800 hover:bg-zinc-100'
+                }`}
+              >
+                <span>Security</span>
+                <ChevronRight className="h-4 w-4 opacity-40" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMobileNavigate('/help')}
+                className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium transition ${
+                  isDark ? 'text-white/85 hover:bg-white/[0.06]' : 'text-zinc-800 hover:bg-zinc-100'
+                }`}
+              >
+                <span>Help &amp; FAQ</span>
+                <ChevronRight className="h-4 w-4 opacity-40" />
+              </button>
+            </div>
+
+            <div
+              className={`mt-4 flex flex-col gap-2.5 border-t pt-4 ${
+                isDark ? 'border-white/[0.08]' : 'border-zinc-200'
+              }`}
+            >
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => handleMobileNavigate('/app')}
+                  className={`flex min-h-[44px] w-full items-center justify-center rounded-lg px-4 text-sm font-medium transition ${
+                    isDark
+                      ? 'bg-white/95 text-[#121212] hover:bg-white'
+                      : 'bg-zinc-950 text-white hover:bg-zinc-800'
+                  }`}
+                >
+                  Open Console
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavigate('/login')}
+                    className={`flex min-h-[44px] w-full items-center justify-center rounded-lg border px-4 text-sm font-medium transition ${
+                      isDark
+                        ? 'border-white/15 bg-[#191919] text-white/90 hover:border-white/30'
+                        : 'border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50'
+                    }`}
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavigate('/signup')}
+                    className={`flex min-h-[44px] w-full items-center justify-center rounded-lg px-4 text-sm font-medium transition ${
+                      isDark
+                        ? 'bg-white/95 text-[#121212] hover:bg-white'
+                        : 'bg-zinc-950 text-white hover:bg-zinc-800'
+                    }`}
+                  >
+                    Create free account
+                  </button>
+                </>
+              )}
+            </div>
+          </nav>
+        </div>
+      )}
 
       {/* Atmospheric Hero Section with Generated Landscape Art */}
       <section
@@ -220,7 +378,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               isDark ? 'text-white/70' : 'text-zinc-700'
             }`}
           >
-            Register participants, issue tamper-proof digital passes, and manage departure and
+            Register participants, issue tamper-evident digital passes, and manage departure and
             return boarding from any mobile browser.
           </p>
 
@@ -274,8 +432,22 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
               isDark ? 'text-white/60' : 'text-zinc-600'
             }`}
           >
-            One fast workspace for organizers and one clean ticket link for every traveller.
+            One fast workspace for organizers and one clean ticket link for every traveler.
           </p>
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setGateDemoOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+                isDark
+                  ? 'border-white/15 bg-[#191919] text-white/85 hover:border-white/30 hover:text-white'
+                  : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-300 hover:bg-zinc-50'
+              }`}
+            >
+              <span>Try live gate demo</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="mt-16 grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
@@ -514,7 +686,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           }`}
           style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
         >
-          Every traveller accounted for, from departure to return.
+          Every traveler accounted for, from departure to return.
         </p>
       </section>
 
@@ -541,7 +713,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
         <div className="mt-14 grid gap-5 md:grid-cols-3">
           {[
             {
-              title: 'Tamper-Proof QR',
+              title: 'Tamper-Evident QR',
               desc: 'Each pass carries a signed payload verified at scan time to block fake or edited tickets immediately.',
               rows: [
                 { label: 'Signed Pass Check', val: '100%', width: '100%' },
@@ -558,7 +730,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                 { label: 'Audit Log Retention', val: 'Per Event', width: '90%' },
               ],
               cta: 'Test scanner →',
-              onClick: onTryDemo,
+              onClick: () => setGateDemoOpen(true),
             },
             {
               title: 'Return Headcount',
@@ -573,11 +745,11 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           ].map((card) => (
             <div
               key={card.title}
-              className={`flex flex-col justify-between border p-6 ${
+              className={`flex h-full flex-col border p-6 ${
                 isDark ? 'border-[#313131] bg-[#191919]' : 'border-zinc-200 bg-white'
               }`}
             >
-              <div>
+              <div className="flex-1">
                 <h3 className="text-xl font-medium">{card.title}</h3>
                 <p
                   className={`mt-2 text-xs leading-relaxed ${
@@ -586,38 +758,38 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                 >
                   {card.desc}
                 </p>
-                <div
-                  className={`mt-6 space-y-3.5 border-t pt-4 text-xs ${
-                    isDark ? 'border-white/[0.08]' : 'border-zinc-100'
-                  }`}
-                >
-                  {card.rows.map((row) => (
-                    <div key={row.label}>
-                      <div className="flex items-center justify-between">
-                        <span className={isDark ? 'text-white/80' : 'text-zinc-700'}>
-                          {row.label}
-                        </span>
-                        <span
-                          className={`font-mono-code ${
-                            isDark ? 'text-white/55' : 'text-zinc-500'
-                          }`}
-                        >
-                          {row.val}
-                        </span>
-                      </div>
-                      <div
-                        className={`mt-1.5 h-[2px] w-full ${
-                          isDark ? 'bg-white/[0.08]' : 'bg-zinc-100'
+              </div>
+              <div
+                className={`mt-6 space-y-3.5 border-t pt-4 text-xs ${
+                  isDark ? 'border-white/[0.08]' : 'border-zinc-100'
+                }`}
+              >
+                {card.rows.map((row) => (
+                  <div key={row.label}>
+                    <div className="flex items-center justify-between">
+                      <span className={isDark ? 'text-white/80' : 'text-zinc-700'}>
+                        {row.label}
+                      </span>
+                      <span
+                        className={`font-mono-code ${
+                          isDark ? 'text-white/55' : 'text-zinc-500'
                         }`}
                       >
-                        <div
-                          className={`h-full ${isDark ? 'bg-white/70' : 'bg-zinc-900'}`}
-                          style={{ width: row.width }}
-                        />
-                      </div>
+                        {row.val}
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    <div
+                      className={`mt-1.5 h-[2px] w-full ${
+                        isDark ? 'bg-white/[0.08]' : 'bg-zinc-100'
+                      }`}
+                    >
+                      <div
+                        className={`h-full ${isDark ? 'bg-white/70' : 'bg-zinc-900'}`}
+                        style={{ width: row.width }}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
               <button
                 type="button"
@@ -703,15 +875,6 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
                   className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
                 >
                   Sign in
-                </button>
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/help')}
-                  className={isDark ? 'hover:text-white' : 'hover:text-zinc-950'}
-                >
-                  Help &amp; FAQ
                 </button>
               </div>
             </div>
@@ -823,6 +986,13 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo }: LandingP
           </div>
         </div>
       </footer>
+      <GateDemoModal
+        open={gateDemoOpen}
+        isDark={isDark}
+        isAuthenticated={isAuthenticated}
+        onClose={() => setGateDemoOpen(false)}
+        onCreateAccount={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
+      />
     </div>
   );
 }

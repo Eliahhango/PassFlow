@@ -11,7 +11,12 @@ import {
   Users,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
-import { LoginPage, SignupPage } from './components/AuthPages';
+import {
+  ForgotPasswordPage,
+  LoginPage,
+  ResetPasswordPage,
+  SignupPage,
+} from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
 import { InfoPage, type InfoRoute } from './components/InfoPages';
@@ -21,7 +26,7 @@ import { ParticipantsView, type ParticipantDraft } from './components/Participan
 import { QrPassModal } from './components/QrPassModal';
 import { ScannerView, type ScanFeedback } from './components/ScannerView';
 import { SelectDropdown } from './components/SelectDropdown';
-import { AuthRequiredPage, NotFoundPage } from './components/StatusPages';
+import { NotFoundPage } from './components/StatusPages';
 import { TravellerTicketView } from './components/TravellerTicketView';
 import type {
   AppState,
@@ -41,7 +46,6 @@ import {
 } from './utils/auth';
 import {
   createSignedQrPayload,
-  decodeShareTicket,
   generateSigningSecret,
   verifyScannedQrInput,
 } from './utils/cryptoTicket';
@@ -55,28 +59,43 @@ import {
   insertEventInDb,
   insertParticipantInDb,
   insertScanLogInDb,
+  scanTicketInDb,
   updateEventInDb,
   updateParticipantInDb,
   updateParticipantPaymentInDb,
   updateParticipantScanInDb,
+  type ServerScanResult,
 } from './utils/db';
 import { enqueueOfflineOp, flushOfflineQueue, loadOfflineQueue } from './utils/offlineQueue';
 import { playDuplicateSound, playErrorSound, playSuccessSound } from './utils/sound';
 import { createEmptyState, generateQrToken } from './utils/storage';
-
-function getInitialSharedTicket(): SharedTicketData | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const encoded = params.get('ticket');
-  if (!encoded) return null;
-  return decodeShareTicket(encoded);
-}
 
 function normalizePath(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) {
     return pathname.slice(0, -1);
   }
   return pathname || '/';
+}
+
+function isOrganizerRoute(path: string): boolean {
+  return (
+    path === '/app' ||
+    path.startsWith('/app/') ||
+    path === '/dashboard' ||
+    path.startsWith('/dashboard/')
+  );
+}
+
+function sanitizeNextPath(rawNext: string | null | undefined): string {
+  if (!rawNext) return '/app';
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return '/app';
+  }
+  if (trimmed.includes('\\') || /^\/[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) {
+    return '/app';
+  }
+  return trimmed;
 }
 
 export function App() {
@@ -95,23 +114,19 @@ export function App() {
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [hasTicketParam, setHasTicketParam] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    return params.has('t') || params.has('ticket');
+    return new URLSearchParams(window.location.search).has('t');
   });
   const [ticketLoading, setTicketLoading] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).has('t');
   });
-  const [sharedTicket, setSharedTicket] = useState<SharedTicketData | null>(() =>
-    getInitialSharedTicket()
-  );
+  const [sharedTicket, setSharedTicket] = useState<SharedTicketData | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const shortToken = new URLSearchParams(window.location.search).get('t');
     if (!shortToken) return;
     let cancelled = false;
-    setTicketLoading(true);
     void fetchPublicTicket(shortToken)
       .then((ticket) => {
         if (!cancelled) {
@@ -195,14 +210,40 @@ export function App() {
   useEffect(() => {
     const handlePopState = () => {
       setRoutePath(normalizePath(window.location.pathname));
-      const params = new URLSearchParams(window.location.search);
-      setHasTicketParam(params.has('ticket'));
-      const ticketParam = params.get('ticket');
-      setSharedTicket(ticketParam ? decodeShareTicket(ticketParam) : null);
+      const token = new URLSearchParams(window.location.search).get('t');
+      setHasTicketParam(Boolean(token));
+      if (!token) {
+        setSharedTicket(null);
+        setTicketLoading(false);
+        return;
+      }
+      setTicketLoading(true);
+      void fetchPublicTicket(token)
+        .then((ticket) => {
+          setSharedTicket(ticket);
+          setTicketLoading(false);
+        })
+        .catch(() => {
+          setSharedTicket(null);
+          setTicketLoading(false);
+        });
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (!authReady || session) return;
+    if (isOrganizerRoute(routePath)) {
+      const fullPath =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : routePath;
+      const target = `/login?next=${encodeURIComponent(fullPath)}`;
+      window.history.replaceState({}, '', target);
+      setRoutePath('/login');
+    }
+  }, [authReady, session, routePath]);
 
   const navigateRoute = (path: string) => {
     const normalized = normalizePath(path);
@@ -216,7 +257,11 @@ export function App() {
   const handleAuthSuccess = (nextSession: AuthSession) => {
     setSession(nextSession);
     setView('dashboard');
-    navigateRoute('/app');
+    const rawNext =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('next')
+        : null;
+    navigateRoute(sanitizeNextPath(rawNext));
   };
 
   const handleLogout = () => {
@@ -244,24 +289,6 @@ export function App() {
   const eventLogs = activeEvent
     ? state.scanLogs.filter((l) => l.eventId === activeEvent.id)
     : [];
-
-  const buildShareData = (participant: Participant, event: EventItem): SharedTicketData => ({
-    v: 1,
-    token: participant.qrToken,
-    qrPayload: participant.qrPayload,
-    eventName: event.name,
-    eventType: event.type,
-    date: event.date,
-    time: event.time,
-    origin: event.origin,
-    destination: event.destination,
-    welcomeMessage: event.welcomeMessage,
-    participantName: participant.name,
-    seatOrGroup: participant.seatOrGroup,
-    paymentStatus: participant.paymentStatus,
-    amountPaid: participant.amountPaid,
-    currency: event.currency,
-  });
 
   const buildShareLink = (participant: Participant): string => {
     return `${window.location.origin}/?t=${encodeURIComponent(participant.qrToken)}`;
@@ -355,7 +382,20 @@ export function App() {
         />
       );
     }
-    return <LoginPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
+    const resetBanner =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('reset') === 'success'
+        ? 'Your password has been updated. Please sign in with your new password.'
+        : null;
+    return <LoginPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} banner={resetBanner} />;
+  }
+
+  if (routePath === '/forgot-password') {
+    return <ForgotPasswordPage onNavigate={navigateRoute} />;
+  }
+
+  if (routePath === '/reset-password') {
+    return <ResetPasswordPage onNavigate={navigateRoute} />;
   }
 
   if (routePath === '/signup') {
@@ -371,20 +411,16 @@ export function App() {
     return <SignupPage onSuccess={handleAuthSuccess} onNavigate={navigateRoute} />;
   }
 
-  if (routePath !== '/app') {
+  if (!isOrganizerRoute(routePath)) {
     return <NotFoundPage onNavigate={navigateRoute} isAuthenticated={Boolean(session)} />;
   }
 
-  if (!authReady) {
+  if (!authReady || !session) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FAFAFA] text-xs text-zinc-500">
-        Loading PassFlow...
+        {authReady ? 'Redirecting to sign in...' : 'Loading PassFlow...'}
       </div>
     );
-  }
-
-  if (!session) {
-    return <AuthRequiredPage onNavigate={navigateRoute} />;
   }
 
   const handleNavigate = (nextView: AppView, nextScanMode?: ScanMode) => {
@@ -560,7 +596,7 @@ export function App() {
     });
   };
 
-  const handleProcessScan = (rawInput: string, mode: ScanMode): ScanFeedback => {
+  const handleProcessScan = async (rawInput: string, mode: ScanMode): Promise<ScanFeedback> => {
     const nowIso = new Date().toISOString();
 
     if (!activeEvent) {
@@ -575,6 +611,128 @@ export function App() {
       };
     }
 
+    const playOutcome = (outcome: ScanFeedback['outcome']) => {
+      if (!state.soundEnabled) return;
+      if (outcome === 'verified') playSuccessSound();
+      else if (outcome === 'duplicate') playDuplicateSound();
+      else playErrorSound();
+    };
+
+    const formatScanTime = (iso: string | null): string =>
+      iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+    const feedbackFromServer = (res: ServerScanResult): ScanFeedback => {
+      const p = res.participant;
+      const name = p?.name ?? 'Traveler';
+      const seatSuffix = p?.seatOrGroup ? ` (${p.seatOrGroup})` : '';
+      if (res.kind === 'fake') {
+        return {
+          outcome: 'invalid',
+          title: 'Fake or Invalid Ticket',
+          subtitle: res.reason ?? res.message,
+          token: res.token || 'INVALID',
+          mode,
+          timestamp: res.timestamp,
+        };
+      }
+      if (res.kind === 'not_found') {
+        return {
+          outcome: 'invalid',
+          title: 'Ticket Not Found',
+          subtitle: `No ticket with code "${res.token}" was found for ${activeEvent.name}. It may be fake or for a different trip.`,
+          token: res.token,
+          mode,
+          timestamp: res.timestamp,
+        };
+      }
+      if (res.kind === 'unpaid') {
+        return {
+          outcome: 'unpaid',
+          title: `Payment Needed — ${name}`,
+          subtitle: `${name} has not paid yet. Please collect payment and mark them as Paid before boarding.`,
+          token: res.token,
+          mode,
+          timestamp: res.timestamp,
+        };
+      }
+      if (res.kind === 'duplicate') {
+        const firstTime = formatScanTime(res.firstScanAt);
+        if (mode === 'departure') {
+          return {
+            outcome: 'duplicate',
+            title: `Already Checked In — ${name}`,
+            subtitle: `${name}'s ticket${seatSuffix} was already scanned for departure at ${firstTime}.`,
+            token: res.token,
+            mode,
+            timestamp: res.timestamp,
+          };
+        }
+        return {
+          outcome: 'duplicate',
+          title: `Already Checked Back In — ${name}`,
+          subtitle: `${name}'s ticket${seatSuffix} was already scanned for return at ${firstTime}.`,
+          token: res.token,
+          mode,
+          timestamp: res.timestamp,
+        };
+      }
+      if (mode === 'departure') {
+        return {
+          outcome: 'verified',
+          title: `Verified — ${name}`,
+          subtitle: `Paid & cleared for boarding${p?.seatOrGroup ? ` • ${p.seatOrGroup}` : ''}.`,
+          token: res.token,
+          mode,
+          timestamp: res.timestamp,
+        };
+      }
+      return {
+        outcome: 'verified',
+        title: `Return Verified — ${name}`,
+        subtitle: p?.departedAt
+          ? 'Checked back in for return journey.'
+          : 'Checked in for return (note: no prior departure scan).',
+        token: res.token,
+        mode,
+        timestamp: res.timestamp,
+      };
+    };
+
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      try {
+        const result = await scanTicketInDb(activeEvent.id, rawInput, mode);
+        playOutcome(result.outcome);
+        if (result.participant || result.log) {
+          setState((prev) => ({
+            ...prev,
+            participants: result.participant
+              ? prev.participants.map((p) =>
+                  p.id === result.participant!.id ? result.participant! : p
+                )
+              : prev.participants,
+            scanLogs: result.log ? [result.log, ...prev.scanLogs].slice(0, 200) : prev.scanLogs,
+          }));
+        }
+        return feedbackFromServer(result);
+      } catch (err) {
+        if (!(err instanceof TypeError)) {
+          playOutcome('invalid');
+          return {
+            outcome: 'invalid',
+            title: 'Scan Not Processed',
+            subtitle:
+              err instanceof Error
+                ? err.message
+                : 'The verification server could not process this scan. Please try again.',
+            token: rawInput.trim().slice(0, 64),
+            mode,
+            timestamp: nowIso,
+          };
+        }
+      }
+    }
+
+    // Offline fallback: verify locally and queue the result for sync once back online.
     const recordLog = (entry: Omit<ScanLogEntry, 'id' | 'timestamp'>) => {
       const tempId = crypto.randomUUID();
       const logItem: ScanLogEntry = {
@@ -1108,12 +1266,21 @@ export function App() {
           event={activeEvent}
           shareUrl={buildShareLink(selectedPass)}
           onOpenTicketPage={() => {
-            const data = buildShareData(selectedPass, activeEvent);
-            window.history.replaceState({}, '', `?t=${encodeURIComponent(selectedPass.qrToken)}`);
+            const token = selectedPass.qrToken;
+            window.history.replaceState({}, '', `/?t=${encodeURIComponent(token)}`);
             setSelectedPass(null);
             setHasTicketParam(true);
-            setTicketLoading(false);
-            setSharedTicket(data);
+            setTicketLoading(true);
+            setSharedTicket(null);
+            void fetchPublicTicket(token)
+              .then((ticket) => {
+                setSharedTicket(ticket);
+                setTicketLoading(false);
+              })
+              .catch(() => {
+                setSharedTicket(null);
+                setTicketLoading(false);
+              });
           }}
           onClose={() => setSelectedPass(null)}
         />

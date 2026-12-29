@@ -82,8 +82,8 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={isDark ? 'Switch to white mode' : 'Switch to dark mode'}
-              title={isDark ? 'White mode' : 'Dark mode'}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Light mode' : 'Dark mode'}
               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
@@ -136,15 +136,19 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                 <button
                   key={item.path}
                   type="button"
-                  onClick={() => onNavigate(item.path)}
-                  className={`rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                  aria-current={active ? 'page' : undefined}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onNavigate(item.path);
+                  }}
+                  className={`rounded-lg px-2.5 py-2 text-left text-xs transition focus:outline-none ${
                     active
                       ? isDark
-                        ? 'bg-white/95 font-medium text-[#121212]'
-                        : 'bg-zinc-950 font-medium text-white'
+                        ? 'bg-white/95 font-medium text-[#121212] focus-visible:ring-2 focus-visible:ring-white/40'
+                        : 'bg-zinc-950 font-medium text-white focus-visible:ring-2 focus-visible:ring-zinc-950/30'
                       : isDark
-                        ? 'font-medium text-white/60 hover:bg-white/[0.06] hover:text-white'
-                        : 'font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950'
+                        ? 'font-medium text-white/60 hover:bg-white/[0.06] hover:text-white focus-visible:bg-white/[0.06] focus-visible:text-white'
+                        : 'font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 focus-visible:bg-zinc-100 focus-visible:text-zinc-950'
                   }`}
                 >
                   {item.label}
@@ -199,27 +203,27 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                     {
                       step: '01',
                       title: 'Create an Event or Round-Trip',
-                      body: 'Sign in to your private organizer workspace and create a Single-Entry event or a Round-Trip journey. Set the date, departure point, destination, ticket price, capacity, and a custom welcome message that travellers will see on their digital ticket.',
+                      body: 'Sign in to your private organizer workspace and create a Single-Entry event or a Round-Trip journey. Set the date, departure point, destination, ticket price, capacity, and a custom welcome message that travelers will see on their digital ticket.',
                     },
                     {
                       step: '02',
-                      title: 'Register Travellers & Record Payment',
-                      body: 'Add participants under People and mark whether each person is Paid or Unpaid. PassFlow automatically generates a unique, tamper-evident QR boarding pass and ticket number for every registered traveller.',
+                      title: 'Register Travelers & Record Payment',
+                      body: 'Add participants under People and mark whether each person is Paid or Unpaid. PassFlow automatically generates a unique, tamper-evident QR boarding pass and ticket number for every registered traveler.',
                     },
                     {
                       step: '03',
                       title: 'Share Digital Ticket Links',
-                      body: 'Click Share Link on any participant to send their personal pass via WhatsApp, SMS, or email. Travellers open the link on their phone—no app install or login needed—to view their welcome message, amount paid, and QR code, or save and print it.',
+                      body: 'Click Share Link on any participant to send their personal pass via WhatsApp, SMS, or email. Travelers open the link on their phone—no app install or login needed—to view their welcome message, amount paid, and QR code, or save and print it.',
                     },
                     {
                       step: '04',
                       title: 'Scan Passes at Departure / Check-In',
-                      body: 'Open Scanner on your phone and point the rear camera at each traveller’s QR code. Paid tickets clear immediately with a green confirmation and success chime. Unpaid tickets are blocked, fake or edited QR codes fail verification, and already-scanned tickets trigger an audio warning naming the exact person and original scan time.',
+                      body: 'Open Scanner on your phone and point the rear camera at each traveler’s QR code. Paid tickets clear immediately with a green confirmation and success chime. Unpaid tickets are blocked, fake or edited QR codes fail verification, and already-scanned tickets trigger an audio warning naming the exact person and original scan time.',
                     },
                     {
                       step: '05',
                       title: 'Switch to Return Leg on the Way Back',
-                      body: 'For round-trip journeys, switch the scanner toggle to Return Leg before heading back. As travellers scan in again, PassFlow records their return time and updates the Not Yet Returned list so you immediately know if anyone is still missing.',
+                      body: 'For round-trip journeys, switch the scanner toggle to Return Leg before heading back. As travelers scan in again, PassFlow records their return time and updates the Not Yet Returned list so you immediately know if anyone is still missing.',
                     },
                     {
                       step: '06',
@@ -331,7 +335,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                   ],
                   [
                     '3. Shared Ticket Links',
-                    'When you share a traveller ticket link, the ticket details (event name, route, date, traveller name, seat, amount paid, and signed QR code) are encoded inside the link itself so the traveller can view their pass without creating an account.',
+                    'When you share a traveler ticket link, the ticket details (event name, route, date, traveler name, seat, amount paid, and signed QR code) are encoded inside the link itself so the traveler can view their pass without creating an account.',
                   ],
                   [
                     '4. Your Control & Deletion',
@@ -424,12 +428,28 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
 
                 <section className="space-y-2">
                   <h2 className={`text-sm font-semibold ${isDark ? 'text-white' : 'text-zinc-950'}`}>
-                    Essential Local Storage Only
+                    Essential Browser Storage Only
                   </h2>
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-white/60' : 'text-zinc-600'}`}>
                     To keep you signed in and ensure your events, participants, and QR scans work
                     reliably as a Progressive Web App (PWA), PassFlow uses essential browser
-                    storage (`localStorage` and Service Worker cache):
+                    storage (
+                    <code
+                      className={`rounded px-1 py-0.5 font-mono-code text-[0.9em] ${
+                        isDark ? 'bg-white/10 text-white/90' : 'bg-zinc-100 text-zinc-800'
+                      }`}
+                    >
+                      sessionStorage
+                    </code>
+                    ,{' '}
+                    <code
+                      className={`rounded px-1 py-0.5 font-mono-code text-[0.9em] ${
+                        isDark ? 'bg-white/10 text-white/90' : 'bg-zinc-100 text-zinc-800'
+                      }`}
+                    >
+                      localStorage
+                    </code>{' '}
+                    and Service Worker cache):
                   </p>
                   <ul
                     className={`mt-2 list-disc space-y-1.5 pl-5 text-xs ${
@@ -440,20 +460,21 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                       <strong className={isDark ? 'text-white' : 'text-zinc-900'}>
                         Session Storage:
                       </strong>{' '}
-                      Remembers which organizer account is currently signed in.
+                      Holds your organizer sign-in token for the current browser tab only, so
+                      closing the tab signs you out.
                     </li>
                     <li>
                       <strong className={isDark ? 'text-white' : 'text-zinc-900'}>
-                        App Cache:
+                        Offline Queue &amp; App Cache:
                       </strong>{' '}
-                      Keeps PassFlow fast and loadable even with weak cellular signal at boarding
-                      gates.
+                      Stores scans recorded while offline until they sync, and keeps the app shell
+                      loadable with weak cellular signal at boarding gates.
                     </li>
                     <li>
                       <strong className={isDark ? 'text-white' : 'text-zinc-900'}>
                         Display Preference:
                       </strong>{' '}
-                      Remembers your Dark or White mode selection across pages.
+                      Remembers your Dark or Light mode selection across pages.
                     </li>
                   </ul>
                 </section>
@@ -486,15 +507,15 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                 {[
                   [
                     '1. Tamper-Evident Signed QR Passes',
-                    "Every event has its own unique secret key. Each participant's QR code is signed with HMAC-SHA256. If someone edits a pass or presents a fabricated QR code, the scanner immediately blocks it as a fake or invalid ticket.",
+                    "Every event has its own unique secret key. Each participant's QR code is signed with HMAC-SHA256, and the key never leaves the event's organizer workspace. Verification is enforced by the PassFlow API server, which blocks edited or fabricated passes as fake or invalid tickets.",
                   ],
                   [
-                    '2. Instant Duplicate & Payment Checks',
-                    "Every verified scan records a timestamp for Departure and Return legs. Scanning an already-used pass triggers an audio alert and displays the traveller's name and original scan time. Unpaid participants are automatically blocked.",
+                    '2. Server-Verified Duplicate & Payment Checks',
+                    'Every scan is verified by the API server, which atomically records a timestamp for Departure and Return legs. Scanning an already-used pass triggers an audio alert and displays the traveler\'s name and original scan time. Unpaid participants are automatically blocked.',
                   ],
                   [
-                    '3. Database Row-Level Security',
-                    'All events, participants, and scan logs are stored in Postgres with strict Row-Level Security (RLS) so each authenticated organizer can only access their own records.',
+                    '3. Organizer Data Isolation',
+                    'All events, participants, and scan logs are stored in Postgres. Every API request is authenticated and strictly scoped to the signed-in organizer\'s user ID, so organizers can only access and modify their own records.',
                   ],
                 ].map(([heading, text]) => (
                   <section key={heading} className="space-y-2">
@@ -517,7 +538,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                   }`}
                 >
                   <p className={`text-xs font-medium ${isDark ? 'text-white/45' : 'text-zinc-400'}`}>
-                    Organizer &amp; Traveller Guide
+                    Organizer &amp; Traveler Guide
                   </p>
                   <h1
                     className={`mt-1.5 text-2xl font-medium tracking-[-0.02em] sm:text-3xl ${
@@ -535,12 +556,12 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
                 <div className="space-y-5">
                   {[
                     [
-                      'How do I share a ticket with a traveller?',
-                      'Open People, find the traveller, and click Share Link (or open their QR Pass and click Copy Ticket Link). Send that link via WhatsApp, SMS, or email—the traveller can open it on any phone to see their welcome message, amount paid, and QR code.',
+                      'How do I share a ticket with a traveler?',
+                      'Open People, find the traveler, and click Share Link (or open their QR Pass and click Copy Ticket Link). Send that link via WhatsApp, SMS, or email—the traveler can open it on any phone to see their welcome message, amount paid, and QR code.',
                     ],
                     [
                       'How does Return Journey scanning work?',
-                      'When creating a trip, choose Round-Trip. On the way back, open Scanner and switch the top toggle to Return Leg. As travellers scan back in, the Awaiting Return Scan list updates live so you know who is still missing.',
+                      'When creating a trip, choose Round-Trip. On the way back, open Scanner and switch the top toggle to Return Leg. As travelers scan back in, the Awaiting Return Scan list updates live so you know who is still missing.',
                     ],
                     [
                       "What happens if someone uses a screenshot of someone else's QR code?",

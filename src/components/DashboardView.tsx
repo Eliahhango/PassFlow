@@ -24,7 +24,7 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
       <EmptyState
         icon={<CalendarRange className="h-5 w-5" />}
         title="Welcome to PassFlow"
-        description="Create your first event or round-trip journey to start registering travellers, issuing verified QR passes, and tracking boarding."
+        description="Create your first event or round-trip journey to start registering travelers, issuing verified QR passes, and tracking boarding."
         actionLabel="Create First Event"
         onAction={() => onNavigate('events')}
       >
@@ -137,7 +137,7 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
             <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${paidPct}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-zinc-500">
-            {unpaidCount > 0 ? `${unpaidCount} unpaid pending` : 'All travellers paid'}
+            {unpaidCount > 0 ? `${unpaidCount} unpaid pending` : 'All travelers paid'}
           </p>
         </div>
 
@@ -210,7 +210,7 @@ export function DashboardView({ event, participants, scanLogs, onNavigate }: Das
                 <p className="mt-2 text-xs text-zinc-500">
                   {boardedCount === 0
                     ? 'No departure scans recorded yet.'
-                    : 'All boarded travellers have scanned back in.'}
+                    : 'All boarded travelers have scanned back in.'}
                 </p>
               </div>
             ) : (

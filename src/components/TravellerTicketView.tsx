@@ -118,7 +118,7 @@ export function TravellerTicketView({ ticket, onExitPreview }: TravellerTicketVi
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Verified Ticket
+                Ticket Pass
               </span>
             </div>
 

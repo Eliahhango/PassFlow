@@ -339,7 +339,7 @@ export function ParticipantsView({
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-zinc-800"
           >
             <UserPlus className="h-3.5 w-3.5" />
-            Register Traveller
+            Register Traveler
           </button>
         </div>
       </div>
@@ -388,7 +388,7 @@ export function ParticipantsView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
             >
               <Upload className="h-3.5 w-3.5" />
-              Import Travellers
+              Import Travelers
             </button>
           </div>
         </form>
@@ -546,9 +546,9 @@ export function ParticipantsView({
         participants.length === 0 ? (
           <EmptyState
             icon={<Users className="h-5 w-5" />}
-            title={`No travellers registered for ${event.name}`}
+            title={`No travelers registered for ${event.name}`}
             description="Add your first participant or import a CSV spreadsheet to generate verified QR boarding passes."
-            actionLabel="Register First Traveller"
+            actionLabel="Register First Traveler"
             onAction={() => {
               setAmountPaid(String(event.ticketPrice ?? 0));
               setShowAdd(true);
@@ -560,7 +560,7 @@ export function ParticipantsView({
           <EmptyState
             icon={<Search className="h-5 w-5" />}
             title="No matching participants"
-            description="Try adjusting your search or status filter to see registered travellers."
+            description="Try adjusting your search or status filter to see registered travelers."
             actionLabel="Clear filters"
             onAction={() => {
               setSearch('');
@@ -765,7 +765,7 @@ export function ParticipantsView({
                           <button
                             type="button"
                             onClick={() => void handleShareLink(p)}
-                            title="Copy shareable traveller ticket link"
+                            title="Copy shareable traveler ticket link"
                             className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
                           >
                             {sharedId === p.id ? (

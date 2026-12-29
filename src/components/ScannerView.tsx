@@ -32,7 +32,7 @@ interface ScannerViewProps {
   soundEnabled: boolean;
   onChangeMode: (mode: ScanMode) => void;
   onToggleSound: () => void;
-  onProcessScan: (token: string, mode: ScanMode) => ScanFeedback;
+  onProcessScan: (token: string, mode: ScanMode) => ScanFeedback | Promise<ScanFeedback>;
   onGoToEvents: () => void;
 }
 
@@ -56,6 +56,7 @@ export function ScannerView({
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastFrameRef = useRef<{ token: string; time: number }>({ token: '', time: 0 });
+  const busyRef = useRef(false);
   const onProcessScanRef = useRef(onProcessScan);
   const scanModeRef = useRef(scanMode);
 
@@ -103,6 +104,27 @@ export function ScannerView({
     setSessionHistory((prev) => [result, ...prev].slice(0, 4));
   };
 
+  const processScan = (token: string, mode: ScanMode) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    void Promise.resolve()
+      .then(() => onProcessScanRef.current(token, mode))
+      .then((result) => recordOutcome(result))
+      .catch(() => {
+        recordOutcome({
+          outcome: 'invalid',
+          title: 'Scan Not Processed',
+          subtitle: 'Could not verify this ticket right now. Please try again.',
+          token: token.slice(0, 64),
+          mode,
+          timestamp: new Date().toISOString(),
+        });
+      })
+      .finally(() => {
+        busyRef.current = false;
+      });
+  };
+
   const startCamera = async () => {
     unlockAudio();
     setCameraError(null);
@@ -126,8 +148,7 @@ export function ScannerView({
             return;
           }
           lastFrameRef.current = { token: clean, time: now };
-          const result = onProcessScanRef.current(clean, scanModeRef.current);
-          recordOutcome(result);
+          processScan(clean, scanModeRef.current);
         },
         () => {}
       );
@@ -146,8 +167,7 @@ export function ScannerView({
     unlockAudio();
     const clean = manualCode.trim();
     if (!clean) return;
-    const result = onProcessScan(clean, scanMode);
-    recordOutcome(result);
+    processScan(clean, scanMode);
     setManualCode('');
   };
 
@@ -377,7 +397,7 @@ export function ScannerView({
           type="text"
           value={manualCode}
           onChange={(e) => setManualCode(e.target.value)}
-          placeholder="Type ticket number (e.g., PF-LAKE-6N2V5Q)"
+          placeholder="Type ticket number (e.g., PF-LAKE-ABCD-EFGH-JKLM-NPQR)"
           className="flex-1 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-1.5 font-mono-code text-xs uppercase outline-none focus:border-zinc-400 focus:bg-white"
         />
         <button
@@ -437,7 +457,7 @@ export function ScannerView({
             <p className="mt-2 text-xs text-emerald-700">
               {boardedCount === 0
                 ? 'No departure scans recorded yet.'
-                : 'All boarded travellers have returned.'}
+                : 'All boarded travelers have returned.'}
             </p>
           ) : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">

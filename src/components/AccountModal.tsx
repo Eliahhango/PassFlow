@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle2, KeyRound, X } from 'lucide-react';
-import { changePassword, type AuthSession } from '../utils/auth';
+import { changePassword, MIN_PASSWORD_LENGTH, type AuthSession } from '../utils/auth';
 
 interface AccountModalProps {
   session: AuthSession;
@@ -23,8 +23,8 @@ export function AccountModal({ session, onClose }: AccountModalProps) {
       setError('New passwords do not match.');
       return;
     }
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setError(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     setLoading(true);
@@ -99,7 +99,7 @@ export function AccountModal({ session, onClose }: AccountModalProps) {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
@@ -111,7 +111,7 @@ export function AccountModal({ session, onClose }: AccountModalProps) {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"

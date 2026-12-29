@@ -1,5 +1,7 @@
 import { apiFetch, getAuthToken, setAuthToken } from '../lib/api';
 
+export const MIN_PASSWORD_LENGTH = 12;
+
 export interface AuthSession {
   userId: string;
   name: string;
@@ -49,8 +51,11 @@ export async function registerUser(input: {
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return { ok: false, error: 'Please enter a valid email address.' };
   }
-  if (input.password.length < 6) {
-    return { ok: false, error: 'Password must be at least 6 characters long.' };
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    };
   }
 
   try {
@@ -118,7 +123,85 @@ export async function changePassword(input: {
   }
 }
 
+export async function requestPasswordReset(
+  email: string
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  try {
+    const res = await apiFetch<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+    return {
+      ok: true,
+      message:
+        res.message || "If an account exists for that email, we've sent a password reset link.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not send reset link right now.',
+    };
+  }
+}
+
+export async function confirmPasswordReset(input: {
+  token: string;
+  newPassword: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!input.token.trim()) {
+    return { ok: false, error: 'Reset token is missing or invalid.' };
+  }
+  if (input.newPassword.length < MIN_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    };
+  }
+  try {
+    await apiFetch<{ ok: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: input.token.trim(), newPassword: input.newPassword }),
+    });
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not reset password.',
+    };
+  }
+}
+
+export async function loginWithGoogleIdToken(
+  idToken: string
+): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+    setAuthToken(res.token);
+    notify(res.user);
+    return { ok: true, session: res.user };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Google sign-in failed. Please try again.',
+    };
+  }
+}
+
 export async function logoutUser(): Promise<void> {
+  try {
+    if (getAuthToken()) {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    }
+  } catch {
+    // Local sign-out still completes even if the server is unreachable.
+  }
   setAuthToken(null);
   notify(null);
 }

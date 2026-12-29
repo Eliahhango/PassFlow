@@ -1,18 +1,25 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import cors from 'cors';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import { initDatabase, pool } from './db.js';
+import {
+  BREACHED_PASSWORD_ERROR,
+  isBreachedPassword,
+  passwordPolicyError,
+} from './security.js';
+import { verifyScannedQrInput } from './tickets.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 
-const allowedOrigins = (
-  process.env.CORS_ORIGIN ||
-  'https://pass-flow-sigma.vercel.app,http://localhost:5173,http://localhost:4173'
-)
+const MAX_FAILED_LOGINS = 5;
+const LOGIN_LOCK_MINUTES = 15;
+
+const allowedOrigins = (process.env.CORS_ORIGIN || 'https://pass-flow-sigma.vercel.app')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -25,20 +32,50 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        callback(null, false);
       }
     },
-    credentials: true,
+    credentials: false,
   })
 );
 app.use(express.json({ limit: '250kb' }));
 
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a few minutes and try again.' },
+});
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many login attempts. Please wait a few minutes and try again.' },
+  message: { error: 'Too many authentication attempts. Please wait a few minutes and try again.' },
+});
+
+const signupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many sign-up attempts. Please wait and try again later.' },
+});
+
+const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password change attempts. Please wait a few minutes.' },
 });
 
 const publicTicketLimiter = rateLimit({
@@ -49,12 +86,31 @@ const publicTicketLimiter = rateLimit({
   message: { error: 'Too many ticket requests. Please try again shortly.' },
 });
 
+app.use('/api', apiLimiter);
+
+let dummyHashPromise: Promise<string> | null = null;
+function getDummyHash(): Promise<string> {
+  if (!dummyHashPromise) {
+    dummyHashPromise = bcrypt.hash('passflow-dummy-password-value', 10);
+  }
+  return dummyHashPromise;
+}
+
+function validTimestampOrNow(value: unknown): string {
+  if (typeof value === 'string' && value.trim()) {
+    const t = Date.parse(value);
+    if (!Number.isNaN(t)) return new Date(t).toISOString();
+  }
+  return new Date().toISOString();
+}
+
 app.get('/health', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     await pool.query('select 1');
-    res.json({ ok: true, db: 'connected' });
+    res.json({ ok: true });
   } catch {
-    res.status(500).json({ ok: false, db: 'error' });
+    res.status(503).json({ ok: false });
   }
 });
 
@@ -120,7 +176,7 @@ app.get('/api/public/ticket/:token', publicTicketLimiter, async (req, res) => {
 });
 
 // Auth Routes
-app.post('/api/auth/signup', authLimiter, async (req, res) => {
+app.post('/api/auth/signup', signupLimiter, async (req, res) => {
   try {
     const name = String(req.body?.name ?? '').trim();
     const email = String(req.body?.email ?? '').trim().toLowerCase();
@@ -133,15 +189,20 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
     if (!email || !email.includes('@') || email.length > 200) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    if (password.length < 6 || password.length > 128) {
-      return res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+    const policyError = passwordPolicyError(password);
+    if (policyError) {
+      return res.status(400).json({ error: policyError });
+    }
+    if (await isBreachedPassword(password)) {
+      return res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
     }
 
     const existing = await pool.query('select id from users where email = $1', [email]);
     if (existing.rowCount && existing.rowCount > 0) {
-      return res
-        .status(409)
-        .json({ error: 'An account with this email already exists. Please sign in.' });
+      return res.status(409).json({
+        error:
+          'We could not create an account with those details. If you already have an account, please sign in instead.',
+      });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
@@ -168,6 +229,12 @@ app.post('/api/auth/signup', authLimiter, async (req, res) => {
       },
     });
   } catch (err) {
+    if ((err as { code?: string })?.code === '23505') {
+      return res.status(409).json({
+        error:
+          'We could not create an account with those details. If you already have an account, please sign in instead.',
+      });
+    }
     console.error('Signup error:', err);
     return res.status(500).json({ error: 'Could not create your account. Please try again.' });
   }
@@ -183,18 +250,49 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     }
 
     const result = await pool.query(
-      'select id, name, email, organization, password_hash, token_version from users where email = $1',
+      `select id, name, email, organization, password_hash, token_version,
+              failed_login_attempts, locked_until
+       from users where email = $1`,
       [email]
     );
 
     if (!result.rowCount || result.rowCount === 0) {
+      await bcrypt.compare(password, await getDummyHash());
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const user = result.rows[0];
+    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+      return res.status(429).json({
+        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+      });
+    }
+
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
+      const nextCount = Number(user.failed_login_attempts ?? 0) + 1;
+      if (nextCount >= MAX_FAILED_LOGINS) {
+        await pool.query(
+          `update users
+           set failed_login_attempts = 0,
+               locked_until = now() + make_interval(mins => $1)
+           where id = $2`,
+          [LOGIN_LOCK_MINUTES, user.id]
+        );
+      } else {
+        await pool.query('update users set failed_login_attempts = $1 where id = $2', [
+          nextCount,
+          user.id,
+        ]);
+      }
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (Number(user.failed_login_attempts ?? 0) > 0 || user.locked_until) {
+      await pool.query(
+        'update users set failed_login_attempts = 0, locked_until = null where id = $1',
+        [user.id]
+      );
     }
 
     const token = signAuthToken({
@@ -241,12 +339,23 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
     }
     const claims = (await verifyRes.json()) as {
       aud?: string;
+      iss?: string;
+      sub?: string;
       email?: string;
-      email_verified?: string;
+      email_verified?: string | boolean;
       name?: string;
     };
 
-    if (claims.aud !== googleClientId || claims.email_verified !== 'true' || !claims.email) {
+    const validIssuer =
+      claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
+    const emailVerified = claims.email_verified === 'true' || claims.email_verified === true;
+    if (
+      claims.aud !== googleClientId ||
+      !validIssuer ||
+      !claims.sub ||
+      !emailVerified ||
+      !claims.email
+    ) {
       return res.status(401).json({ error: 'Google account verification failed.' });
     }
 
@@ -254,17 +363,26 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
     const name = claims.name?.trim() || email.split('@')[0];
 
     let result = await pool.query(
-      'select id, name, email, organization, token_version from users where email = $1',
-      [email]
+      `select id, name, email, organization, token_version
+       from users where google_sub = $1`,
+      [claims.sub]
     );
 
     if (!result.rowCount || result.rowCount === 0) {
-      const placeholderHash = await bcrypt.hash(`google-verified:${email}:${Date.now()}`, 10);
+      const byEmail = await pool.query('select id from users where email = $1', [email]);
+      if (byEmail.rowCount && byEmail.rowCount > 0) {
+        return res.status(409).json({
+          error:
+            'An account with this email already exists. Please sign in with your email and password.',
+        });
+      }
+
+      const placeholderHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
       result = await pool.query(
-        `insert into users (name, email, password_hash)
-         values ($1, $2, $3)
+        `insert into users (name, email, password_hash, google_sub)
+         values ($1, $2, $3, $4)
          returning id, name, email, organization, token_version`,
-        [name, email, placeholderHash]
+        [name, email, placeholderHash, claims.sub]
       );
     }
 
@@ -289,43 +407,184 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/auth/change-password', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/auth/logout', requireAuth, async (req: AuthedRequest, res) => {
   try {
-    const currentPassword = String(req.body?.currentPassword ?? '');
+    await pool.query('update users set token_version = token_version + 1 where id = $1', [
+      req.userId,
+    ]);
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Failed to sign out.' });
+  }
+});
+
+app.post(
+  '/api/auth/change-password',
+  requireAuth,
+  changePasswordLimiter,
+  async (req: AuthedRequest, res) => {
+    try {
+      const currentPassword = String(req.body?.currentPassword ?? '');
+      const newPassword = String(req.body?.newPassword ?? '');
+
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Current password is required.' });
+      }
+      const policyError = passwordPolicyError(newPassword);
+      if (policyError) {
+        return res.status(400).json({ error: policyError });
+      }
+      if (await isBreachedPassword(newPassword)) {
+        return res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
+      }
+
+      const userRes = await pool.query(
+        'select id, email, password_hash, token_version from users where id = $1',
+        [req.userId]
+      );
+      if (!userRes.rowCount) {
+        return res.status(404).json({ error: 'Account not found.' });
+      }
+
+      const user = userRes.rows[0];
+      const valid = await bcrypt.compare(currentPassword, user.password_hash);
+      if (!valid) {
+        return res.status(401).json({ error: 'Current password is incorrect.' });
+      }
+      const sameAsCurrent = await bcrypt.compare(newPassword, user.password_hash);
+      if (sameAsCurrent) {
+        return res.status(400).json({ error: 'New password must be different from your current password.' });
+      }
+
+      const newHash = await bcrypt.hash(newPassword, 10);
+      const nextTv = Number(user.token_version ?? 0) + 1;
+      await pool.query('update users set password_hash = $1, token_version = $2 where id = $3', [
+        newHash,
+        nextTv,
+        req.userId,
+      ]);
+
+      const token = signAuthToken({ userId: user.id, email: user.email, tv: nextTv });
+      return res.json({ ok: true, token });
+    } catch {
+      return res.status(500).json({ error: 'Failed to update password.' });
+    }
+  }
+);
+
+app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
+  const neutralMessage =
+    "If an account exists for that email, we've sent a password reset link.";
+  try {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!email || !email.includes('@') || email.length > 200) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const userRes = await pool.query('select id, name, email from users where email = $1', [email]);
+    if (userRes.rowCount && userRes.rowCount > 0) {
+      const user = userRes.rows[0];
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+      await pool.query('delete from password_resets where user_id = $1 and used_at is null', [
+        user.id,
+      ]);
+      await pool.query(
+        'insert into password_resets (user_id, token_hash, expires_at) values ($1, $2, $3)',
+        [user.id, tokenHash, expiresAt]
+      );
+
+      const appOrigin = (process.env.APP_URL || allowedOrigins[0] || 'https://pass-flow-sigma.vercel.app').replace(
+        /\/$/,
+        ''
+      );
+      const resetUrl = `${appOrigin}/reset-password?token=${rawToken}`;
+
+      const resendKey = process.env.RESEND_API_KEY;
+      if (resendKey) {
+        const fromEmail = process.env.RESEND_FROM_EMAIL || 'PassFlow <no-reply@passflow.app>';
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: fromEmail,
+            to: [user.email],
+            subject: 'Reset your PassFlow password',
+            text: `Hi ${user.name},\n\nUse the link below to reset your PassFlow password (valid for 30 minutes):\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+          }),
+        }).catch((mailErr) => console.error('Reset email dispatch failed:', mailErr));
+      } else {
+        console.info(`[PasswordReset] Reset link generated for ${user.email}: ${resetUrl}`);
+      }
+    }
+
+    return res.json({ ok: true, message: neutralMessage });
+  } catch (err) {
+    console.error('Forgot password error:', err);
+    return res.json({ ok: true, message: neutralMessage });
+  }
+});
+
+app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
+  try {
+    const rawToken = String(req.body?.token ?? '').trim();
     const newPassword = String(req.body?.newPassword ?? '');
 
-    if (!currentPassword || newPassword.length < 6 || newPassword.length > 128) {
+    if (!rawToken) {
+      return res.status(400).json({ error: 'Reset token is missing or invalid.' });
+    }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) {
+      return res.status(400).json({ error: policyError });
+    }
+    if (await isBreachedPassword(newPassword)) {
+      return res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const resetRes = await pool.query(
+      `select pr.id, pr.user_id, u.token_version
+       from password_resets pr
+       join users u on u.id = pr.user_id
+       where pr.token_hash = $1 and pr.used_at is null and pr.expires_at > now()`,
+      [tokenHash]
+    );
+
+    if (!resetRes.rowCount || resetRes.rowCount === 0) {
       return res.status(400).json({
-        error: 'Current password is required and new password must be 6–128 characters.',
+        error: 'This password reset link is invalid or has expired. Please request a new one.',
       });
     }
 
-    const userRes = await pool.query(
-      'select id, email, password_hash, token_version from users where id = $1',
-      [req.userId]
-    );
-    if (!userRes.rowCount) {
-      return res.status(404).json({ error: 'Account not found.' });
-    }
-
-    const user = userRes.rows[0];
-    const valid = await bcrypt.compare(currentPassword, user.password_hash);
-    if (!valid) {
-      return res.status(401).json({ error: 'Current password is incorrect.' });
-    }
-
+    const row = resetRes.rows[0];
     const newHash = await bcrypt.hash(newPassword, 10);
-    const nextTv = Number(user.token_version ?? 0) + 1;
-    await pool.query('update users set password_hash = $1, token_version = $2 where id = $3', [
-      newHash,
-      nextTv,
-      req.userId,
-    ]);
+    const nextTv = Number(row.token_version ?? 0) + 1;
 
-    const token = signAuthToken({ userId: user.id, email: user.email, tv: nextTv });
-    return res.json({ ok: true, token });
-  } catch {
-    return res.status(500).json({ error: 'Failed to update password.' });
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        'update users set password_hash = $1, token_version = $2, failed_login_attempts = 0, locked_until = null where id = $3',
+        [newHash, nextTv, row.user_id]
+      );
+      await client.query('update password_resets set used_at = now() where id = $1', [row.id]);
+      await client.query('commit');
+    } catch (txErr) {
+      await client.query('rollback');
+      throw txErr;
+    } finally {
+      client.release();
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    return res.status(500).json({ error: 'Could not reset password. Please try again.' });
   }
 });
 
@@ -468,20 +727,34 @@ app.delete('/api/events/:id', requireAuth, async (req: AuthedRequest, res) => {
 });
 
 app.post('/api/participants', requireAuth, async (req: AuthedRequest, res) => {
-  try {
-    const b = req.body ?? {};
-    const name = String(b.name ?? '').trim();
-    if (!name) return res.status(400).json({ error: 'Participant name is required.' });
+  const b = req.body ?? {};
+  const name = String(b.name ?? '').trim();
+  if (!name) return res.status(400).json({ error: 'Participant name is required.' });
 
-    const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
-      b.eventId,
-      req.userId,
-    ]);
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const evtCheck = await client.query(
+      'select id, capacity from events where id = $1 and user_id = $2 for update',
+      [b.eventId, req.userId]
+    );
     if (!evtCheck.rowCount) {
+      await client.query('rollback');
       return res.status(404).json({ error: 'Event not found.' });
     }
+    const capacity = evtCheck.rows[0].capacity;
+    if (capacity != null) {
+      const countRes = await client.query(
+        'select count(*)::int as count from participants where event_id = $1',
+        [b.eventId]
+      );
+      if (countRes.rows[0].count >= capacity) {
+        await client.query('rollback');
+        return res.status(409).json({ error: 'This event has reached its capacity.' });
+      }
+    }
 
-    const result = await pool.query(
+    const result = await client.query(
       `insert into participants
         (id, user_id, event_id, name, phone, seat_or_group, payment_status, amount_paid, qr_token, qr_payload)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -499,33 +772,53 @@ app.post('/api/participants', requireAuth, async (req: AuthedRequest, res) => {
         String(b.qrPayload ?? ''),
       ]
     );
+    await client.query('commit');
     return res.status(201).json({ participant: result.rows[0] });
   } catch (err) {
+    await client.query('rollback').catch(() => {});
     console.error('Create participant error:', err);
     return res.status(400).json({ error: 'Failed to register participant.' });
+  } finally {
+    client.release();
   }
 });
 
 app.post('/api/participants/bulk', requireAuth, async (req: AuthedRequest, res) => {
-  try {
-    const { eventId, items } = req.body ?? {};
-    if (!eventId || !Array.isArray(items) || items.length === 0 || items.length > 500) {
-      return res.status(400).json({ error: 'Provide between 1 and 500 participants.' });
-    }
+  const { eventId, items } = req.body ?? {};
+  if (!eventId || !Array.isArray(items) || items.length === 0 || items.length > 500) {
+    return res.status(400).json({ error: 'Provide between 1 and 500 participants.' });
+  }
 
-    const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
-      eventId,
-      req.userId,
-    ]);
+  const validItems = items.filter((item: { name?: unknown }) => String(item?.name ?? '').trim());
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const evtCheck = await client.query(
+      'select id, capacity from events where id = $1 and user_id = $2 for update',
+      [eventId, req.userId]
+    );
     if (!evtCheck.rowCount) {
+      await client.query('rollback');
       return res.status(404).json({ error: 'Event not found.' });
+    }
+    const capacity = evtCheck.rows[0].capacity;
+    if (capacity != null) {
+      const countRes = await client.query(
+        'select count(*)::int as count from participants where event_id = $1',
+        [eventId]
+      );
+      if (countRes.rows[0].count + validItems.length > capacity) {
+        await client.query('rollback');
+        return res.status(409).json({
+          error: `Importing ${validItems.length} participants would exceed this event's capacity of ${capacity}.`,
+        });
+      }
     }
 
     const inserted = [];
-    for (const item of items) {
+    for (const item of validItems) {
       const name = String(item?.name ?? '').trim();
-      if (!name) continue;
-      const result = await pool.query(
+      const result = await client.query(
         `insert into participants
           (id, user_id, event_id, name, phone, seat_or_group, payment_status, amount_paid, qr_token, qr_payload)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -545,11 +838,14 @@ app.post('/api/participants/bulk', requireAuth, async (req: AuthedRequest, res) 
       );
       inserted.push(result.rows[0]);
     }
-
+    await client.query('commit');
     return res.status(201).json({ participants: inserted });
   } catch (err) {
+    await client.query('rollback').catch(() => {});
     console.error('Bulk import error:', err);
     return res.status(400).json({ error: 'Bulk import failed. Check CSV formatting.' });
+  } finally {
+    client.release();
   }
 });
 
@@ -584,9 +880,10 @@ app.patch('/api/participants/:id', requireAuth, async (req: AuthedRequest, res) 
 app.patch('/api/participants/:id/payment', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const { paymentStatus, amountPaid } = req.body ?? {};
-    await pool.query(
+    const result = await pool.query(
       `update participants set payment_status = $1, amount_paid = $2
-       where id = $3 and user_id = $4`,
+       where id = $3 and user_id = $4
+       returning id`,
       [
         paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
         Math.max(0, Number(amountPaid ?? 0)),
@@ -594,6 +891,7 @@ app.patch('/api/participants/:id/payment', requireAuth, async (req: AuthedReques
         req.userId,
       ]
     );
+    if (!result.rowCount) return res.status(404).json({ error: 'Participant not found.' });
     return res.json({ ok: true });
   } catch {
     return res.status(400).json({ error: 'Failed to update payment status.' });
@@ -607,10 +905,13 @@ app.patch('/api/participants/:id/scan', requireAuth, async (req: AuthedRequest, 
       return res.status(400).json({ error: 'Invalid scan field.' });
     }
     const column = field === 'departed_at' ? 'departed_at' : 'returned_at';
-    await pool.query(
-      `update participants set ${column} = $1 where id = $2 and user_id = $3`,
-      [timestamp, req.params.id, req.userId]
+    const cleanTimestamp = validTimestampOrNow(timestamp);
+    const result = await pool.query(
+      `update participants set ${column} = coalesce(${column}, $1)
+       where id = $2 and user_id = $3 returning id`,
+      [cleanTimestamp, req.params.id, req.userId]
     );
+    if (!result.rowCount) return res.status(404).json({ error: 'Participant not found.' });
     return res.json({ ok: true });
   } catch {
     return res.status(400).json({ error: 'Failed to update scan timestamp.' });
@@ -629,6 +930,236 @@ app.delete('/api/participants/:id', requireAuth, async (req: AuthedRequest, res)
   }
 });
 
+// Server-authoritative scan verification, duplicate detection, payment gating & logging
+app.post('/api/events/:eventId/scan', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const mode = req.body?.mode === 'return' ? 'return' : req.body?.mode === 'departure' ? 'departure' : null;
+    const rawInput = String(req.body?.rawInput ?? '');
+    if (!mode) {
+      return res.status(400).json({ error: 'Scan mode must be departure or return.' });
+    }
+
+    const eventRes = await pool.query(
+      'select id, name, type, signing_secret from events where id = $1 and user_id = $2',
+      [req.params.eventId, req.userId]
+    );
+    if (!eventRes.rowCount || eventRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+    const event = eventRes.rows[0];
+    if (mode === 'return' && event.type !== 'round-trip') {
+      return res.status(400).json({ error: 'Return scans are only available for round-trip events.' });
+    }
+
+    const now = new Date().toISOString();
+
+    const writeLog = async (fields: {
+      participantId: string | null;
+      participantName: string | null;
+      qrToken: string;
+      outcome: 'verified' | 'duplicate' | 'unpaid' | 'invalid';
+      message: string;
+    }) => {
+      const r = await pool.query(
+        `insert into scan_logs
+          (user_id, event_id, participant_id, participant_name, qr_token, mode, outcome, message, timestamp)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         returning *`,
+        [
+          req.userId,
+          event.id,
+          fields.participantId,
+          fields.participantName,
+          fields.qrToken,
+          mode,
+          fields.outcome,
+          fields.message,
+          now,
+        ]
+      );
+      return r.rows[0];
+    };
+
+    const verification = verifyScannedQrInput(rawInput, event.signing_secret ?? '');
+    if (!verification.valid) {
+      const token = verification.token || 'INVALID';
+      const message = `Blocked fake or edited pass — ${verification.reason}`;
+      const log = await writeLog({
+        participantId: null,
+        participantName: verification.claimedName ?? null,
+        qrToken: token.slice(0, 120),
+        outcome: 'invalid',
+        message,
+      });
+      return res.json({
+        outcome: 'invalid',
+        kind: 'fake',
+        token,
+        mode,
+        timestamp: now,
+        message,
+        reason: verification.reason,
+        participant: null,
+        firstScanAt: null,
+        log,
+      });
+    }
+
+    const normalizedToken = verification.token.toUpperCase();
+    const matchRes = await pool.query(
+      `select * from participants
+       where event_id = $1 and user_id = $2 and upper(qr_token) = $3
+       limit 1`,
+      [event.id, req.userId, normalizedToken]
+    );
+
+    if (!matchRes.rowCount || matchRes.rowCount === 0) {
+      const message = 'Ticket not found for this trip';
+      const log = await writeLog({
+        participantId: null,
+        participantName: null,
+        qrToken: normalizedToken.slice(0, 120),
+        outcome: 'invalid',
+        message,
+      });
+      return res.json({
+        outcome: 'invalid',
+        kind: 'not_found',
+        token: normalizedToken,
+        mode,
+        timestamp: now,
+        message,
+        reason: null,
+        participant: null,
+        firstScanAt: null,
+        log,
+      });
+    }
+
+    const match = matchRes.rows[0];
+
+    if (match.payment_status !== 'paid') {
+      const message = 'Blocked — payment not completed';
+      const log = await writeLog({
+        participantId: match.id,
+        participantName: match.name,
+        qrToken: match.qr_token,
+        outcome: 'unpaid',
+        message,
+      });
+      return res.json({
+        outcome: 'unpaid',
+        kind: 'unpaid',
+        token: match.qr_token,
+        mode,
+        timestamp: now,
+        message,
+        reason: null,
+        participant: match,
+        firstScanAt: null,
+        log,
+      });
+    }
+
+    const column = mode === 'departure' ? 'departed_at' : 'returned_at';
+    const updated = await pool.query(
+      `update participants
+       set ${column} = $1
+       where id = $2 and user_id = $3 and event_id = $4
+         and payment_status = 'paid' and ${column} is null
+       returning *`,
+      [now, match.id, req.userId, event.id]
+    );
+
+    if (updated.rowCount && updated.rowCount > 0) {
+      const row = updated.rows[0];
+      const message =
+        mode === 'departure'
+          ? `Departure verified${row.seat_or_group ? ` (${row.seat_or_group})` : ''}`
+          : row.departed_at
+            ? 'Return journey verified'
+            : 'Return verified (no prior departure scan)';
+      const log = await writeLog({
+        participantId: row.id,
+        participantName: row.name,
+        qrToken: row.qr_token,
+        outcome: 'verified',
+        message,
+      });
+      return res.json({
+        outcome: 'verified',
+        kind: 'verified',
+        token: row.qr_token,
+        mode,
+        timestamp: now,
+        message,
+        reason: null,
+        participant: row,
+        firstScanAt: null,
+        log,
+      });
+    }
+
+    const refreshedRes = await pool.query(
+      'select * from participants where id = $1 and user_id = $2',
+      [match.id, req.userId]
+    );
+    const current = refreshedRes.rows[0] ?? match;
+
+    if (current.payment_status !== 'paid') {
+      const message = 'Blocked — payment not completed';
+      const log = await writeLog({
+        participantId: current.id,
+        participantName: current.name,
+        qrToken: current.qr_token,
+        outcome: 'unpaid',
+        message,
+      });
+      return res.json({
+        outcome: 'unpaid',
+        kind: 'unpaid',
+        token: current.qr_token,
+        mode,
+        timestamp: now,
+        message,
+        reason: null,
+        participant: current,
+        firstScanAt: null,
+        log,
+      });
+    }
+
+    const firstScanAt: string | null =
+      mode === 'departure' ? current.departed_at : current.returned_at;
+    const message =
+      mode === 'departure'
+        ? `Reused ticket — ${current.name} already scanned`
+        : `Reused return ticket — ${current.name} already scanned`;
+    const log = await writeLog({
+      participantId: current.id,
+      participantName: current.name,
+      qrToken: current.qr_token,
+      outcome: 'duplicate',
+      message,
+    });
+    return res.json({
+      outcome: 'duplicate',
+      kind: 'duplicate',
+      token: current.qr_token,
+      mode,
+      timestamp: now,
+      message,
+      reason: null,
+      participant: current,
+      firstScanAt,
+      log,
+    });
+  } catch (err) {
+    console.error('Scan processing error:', err);
+    return res.status(500).json({ error: 'Could not process this scan. Please try again.' });
+  }
+});
+
 app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const b = req.body ?? {};
@@ -637,6 +1168,27 @@ app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
       return res.status(400).json({ error: 'Invalid scan outcome.' });
     }
 
+    const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
+      b.eventId,
+      req.userId,
+    ]);
+    if (!evtCheck.rowCount) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+
+    let participantId: string | null = null;
+    if (b.participantId != null) {
+      const partCheck = await pool.query(
+        'select id from participants where id = $1 and user_id = $2 and event_id = $3',
+        [b.participantId, req.userId, b.eventId]
+      );
+      if (!partCheck.rowCount) {
+        return res.status(400).json({ error: 'Participant does not belong to this event.' });
+      }
+      participantId = partCheck.rows[0].id;
+    }
+
+    const timestamp = validTimestampOrNow(b.timestamp);
     const result = await pool.query(
       `insert into scan_logs
         (user_id, event_id, participant_id, participant_name, qr_token, mode, outcome, message, timestamp)
@@ -645,13 +1197,13 @@ app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
       [
         req.userId,
         b.eventId,
-        b.participantId ?? null,
-        b.participantName ?? null,
-        String(b.qrToken ?? ''),
+        participantId,
+        b.participantName == null ? null : String(b.participantName).slice(0, 160),
+        String(b.qrToken ?? '').slice(0, 120),
         b.mode === 'return' ? 'return' : 'departure',
         b.outcome,
         String(b.message ?? '').slice(0, 500),
-        b.timestamp || new Date().toISOString(),
+        timestamp,
       ]
     );
     return res.status(201).json({ log: result.rows[0] });
@@ -670,6 +1222,28 @@ app.delete('/api/scan-logs/event/:eventId', requireAuth, async (req: AuthedReque
   } catch {
     return res.status(500).json({ error: 'Failed to clear logs.' });
   }
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const e = err as { status?: number; type?: string; message?: string };
+  if (e?.type === 'entity.parse.failed' || e?.status === 400) {
+    res.status(400).json({ error: 'Invalid request body.' });
+    return;
+  }
+  if (e?.message === 'Not allowed by CORS') {
+    res.status(403).json({ error: 'Origin not allowed.' });
+    return;
+  }
+  console.error('Unhandled API error:', err);
+  res.status(500).json({ error: 'Something went wrong.' });
 });
 
 initDatabase()

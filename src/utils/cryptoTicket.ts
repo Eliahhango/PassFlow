@@ -1,5 +1,3 @@
-import type { SharedTicketData } from '../types';
-
 // Compact synchronous SHA-256 + HMAC-SHA256 for tamper-evident QR payloads
 // Works reliably across https, localhost, and http LAN mobile testing.
 
@@ -175,7 +173,7 @@ export function verifyScannedQrInput(
     if (parts.length !== 3) {
       return {
         valid: false,
-        reason: 'This QR code does not look like a valid PassFlow ticket. Please ask the traveller to open their original ticket link.',
+        reason: 'This QR code does not look like a valid PassFlow ticket. Please ask the traveler to open their original ticket link.',
         token: trimmed,
       };
     }
@@ -207,35 +205,25 @@ export function verifyScannedQrInput(
     } catch {
       return {
         valid: false,
-        reason: 'This QR code could not be read properly. Please ask the traveller to refresh their ticket or use their ticket number.',
+        reason: 'This QR code could not be read properly. Please ask the traveler to refresh their ticket or use their ticket number.',
         token: trimmed.slice(0, 24),
       };
     }
   }
 
-  // Fallback for manual short-code entry (e.g. PF-LAKE-6N2V5Q)
+  // Fallback for manual short-code entry (e.g. PF-LAKE-6N2V5Q or PF-LAKE-ABCD-EFGH-JKLM-NPQR)
+  const normalized = trimmed.toUpperCase();
+  if (!/^PF-[A-Z0-9]{4}-(?:[A-Z0-9]{6}|[A-Z0-9]{4}(?:-[A-Z0-9]{4}){0,6})$/.test(normalized)) {
+    return {
+      valid: false,
+      reason: 'That does not look like a PassFlow ticket number. Check the code and try again.',
+      token: normalized.slice(0, 64),
+    };
+  }
   return {
     valid: true,
-    token: trimmed.toUpperCase(),
+    token: normalized,
     claims: null,
     isSigned: false,
   };
-}
-
-export function encodeShareTicket(data: SharedTicketData): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  return toBase64Url(bytes);
-}
-
-export function decodeShareTicket(encoded: string): SharedTicketData | null {
-  try {
-    const bytes = fromBase64Url(encoded);
-    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as SharedTicketData;
-    if (parsed && parsed.v === 1 && parsed.token && parsed.qrPayload) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
