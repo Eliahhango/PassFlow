@@ -78,13 +78,13 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={isDark ? 'Light mode' : 'Dark mode'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
                   : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-950'
@@ -95,7 +95,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
                 isDark
                   ? 'border-[#313131] bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
                   : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
@@ -107,7 +107,7 @@ export function InfoPage({ route, isAuthenticated, onNavigate }: InfoPageProps) 
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/login')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
                 isDark
                   ? 'bg-white/95 text-[#121212] hover:bg-white'
                   : 'bg-zinc-950 text-white hover:bg-zinc-800'

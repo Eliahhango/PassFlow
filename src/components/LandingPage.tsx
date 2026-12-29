@@ -105,14 +105,14 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
             : 'border-zinc-200/80 bg-[#FAFAFA]/85'
         }`}
       >
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex shrink-0 items-center gap-2.5 whitespace-nowrap text-left"
           >
             <span
-              className={`flex h-7 w-7 items-center justify-center rounded-md border ${
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white'
                   : 'border-zinc-200 bg-zinc-950 text-white'
@@ -131,19 +131,19 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
             <button
               type="button"
               onClick={() => onNavigate('/how-it-works')}
-              className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
+              className={`whitespace-nowrap transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
             >
               How it works
             </button>
             <a
               href="#workflow"
-              className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
+              className={`whitespace-nowrap transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
             >
               Workflow
             </a>
             <a
               href="#verification"
-              className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
+              className={`whitespace-nowrap transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
             >
               Verification
             </a>
@@ -151,21 +151,21 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
               <button
                 type="button"
                 onClick={() => onNavigate('/login')}
-                className={`transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
+                className={`whitespace-nowrap transition ${isDark ? 'hover:text-white' : 'hover:text-zinc-950'}`}
               >
                 Sign in
               </button>
             )}
           </nav>
 
-          <div className="flex items-center gap-2">
-            {/* White / Dark Mode Switch */}
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Light / Dark Mode Switch */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={isDark ? 'Light mode' : 'Dark mode'}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
                   : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-950'
@@ -174,22 +174,10 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
               {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
 
-            {!isAuthenticated && (
-              <button
-                type="button"
-                onClick={() => onNavigate('/login')}
-                className={`rounded-md px-2.5 py-1.5 text-[13px] transition md:hidden ${
-                  isDark ? 'text-white/80 hover:text-white' : 'text-zinc-600 hover:text-zinc-950'
-                }`}
-              >
-                Sign in
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => onNavigate(isAuthenticated ? '/app' : '/signup')}
-              className={`inline-flex items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-3.5 text-[13px] font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg py-1.5 pr-1.5 pl-3 text-xs font-medium transition sm:gap-2 sm:pl-3.5 sm:text-[13px] ${
                 isDark
                   ? 'bg-white/95 text-[#121212] hover:bg-white'
                   : 'bg-zinc-950 text-white hover:bg-zinc-800'
@@ -197,7 +185,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
             >
               <span>{isAuthenticated ? 'Open Console' : 'Get started'}</span>
               <span
-                className={`flex h-6 w-6 items-center justify-center rounded ${
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded sm:h-6 sm:w-6 ${
                   isDark ? 'bg-[#121212] text-white' : 'bg-white/15 text-white'
                 }`}
               >
@@ -211,7 +199,7 @@ export function LandingPage({ isAuthenticated, onNavigate, onTryDemo: _onTryDemo
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-nav-drawer"
               aria-label="Toggle navigation menu"
-              className={`flex h-10 w-10 items-center justify-center rounded-lg border transition md:hidden ${
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition md:hidden ${
                 isDark
                   ? 'border-white/15 bg-[#191919] text-white/80 hover:border-white/30 hover:text-white'
                   : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:text-zinc-950'

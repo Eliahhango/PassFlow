@@ -12,9 +12,20 @@ export class ApiError extends Error {
   }
 }
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ||
-  'https://passflow-api-production.up.railway.app';
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    if (!isLocal) {
+      // On Vercel/production, use same-origin /api/* rewrites to avoid CORS & direct-host blocks.
+      return '';
+    }
+  }
+  return configured || 'https://passflow-api-production.up.railway.app';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export function getAuthToken(): string | null {
   try {
@@ -52,10 +63,19 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      'Unable to reach the server right now. Please check your internet connection and try again.',
+      0,
+      {}
+    );
+  }
 
   const text = await res.text();
   let data: Record<string, unknown> = {};

@@ -19,10 +19,31 @@ import { verifyScannedQrInput } from './tickets.js';
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 
-const allowedOrigins = (process.env.CORS_ORIGIN || 'https://pass-flow-sigma.vercel.app')
+const allowedOrigins = (
+  process.env.CORS_ORIGIN ||
+  'https://pass-flow-sigma.vercel.app,http://localhost:5173,http://localhost:4173'
+)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+
+function getClientIp(req: Request): string {
+  const vff = req.headers['x-vercel-forwarded-for'];
+  if (typeof vff === 'string' && vff.trim()) {
+    return vff.split(',')[0].trim();
+  }
+  const xff = req.headers['x-forwarded-for'];
+  const realIp = req.headers['x-real-ip'];
+  if (
+    typeof realIp === 'string' &&
+    realIp.trim() &&
+    typeof xff === 'string' &&
+    xff.includes(',')
+  ) {
+    return realIp.trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
 
 app.set('trust proxy', 1);
 app.use(helmet());
@@ -47,6 +68,7 @@ app.use('/api', (_req, res, next) => {
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 600,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please wait a few minutes and try again.' },
@@ -57,6 +79,7 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   skipSuccessfulRequests: true,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please wait a few minutes and try again.' },
@@ -66,6 +89,7 @@ const authLimiter = rateLimit({
 const signupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 10,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many sign-up attempts. Please wait and try again later.' },
@@ -75,6 +99,7 @@ const signupLimiter = rateLimit({
 const forgotPasswordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many password reset requests. Please wait a few minutes and try again.' },
@@ -84,6 +109,7 @@ const forgotPasswordLimiter = rateLimit({
 const changePasswordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many password change attempts. Please wait a few minutes.' },
@@ -93,6 +119,7 @@ const changePasswordLimiter = rateLimit({
 const mfaLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 15,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many two-factor authentication attempts. Please wait a few minutes.' },
@@ -102,6 +129,7 @@ const mfaLimiter = rateLimit({
 const publicTicketLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
+  keyGenerator: getClientIp,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many ticket requests. Please try again shortly.' },
@@ -189,18 +217,7 @@ function clampTimestamp(value: unknown, earliest?: string | Date | null): string
   return new Date(t).toISOString();
 }
 
-app.get('/health', async (req, res) => {
-  console.log(
-    'IPDEBUG',
-    JSON.stringify({
-      url: req.originalUrl,
-      ip: req.ip,
-      socket: req.socket.remoteAddress,
-      xff: req.headers['x-forwarded-for'],
-      real: req.headers['x-real-ip'],
-      vff: req.headers['x-vercel-forwarded-for'],
-    })
-  );
+app.get('/health', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     await pool.query('select 1');
@@ -321,7 +338,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please enter both your email and password.' });
     }
 
-    const attemptKey = loginAttemptKey(email, req.ip || 'unknown');
+    const attemptKey = loginAttemptKey(email, getClientIp(req));
     const attemptRes = await pool.query(
       'select attempts, locked_until from login_attempts where key = $1',
       [attemptKey]
