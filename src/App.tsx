@@ -559,6 +559,43 @@ export function App() {
       });
   };
 
+  const handleAddParticipantsFromAssistant = async (
+    names: string[],
+    paymentStatus: 'paid' | 'unpaid'
+  ): Promise<number> => {
+    const targetEvent =
+      state.events.find((e) => e.id === state.activeEventId) ?? state.events[0] ?? null;
+    if (!targetEvent || names.length === 0) {
+      throw new Error('Please create or select an event first.');
+    }
+    const iat = Math.floor(Date.now() / 1000);
+    const amount = paymentStatus === 'paid' ? Number(targetEvent.ticketPrice ?? 0) : 0;
+    const prepared = names.map((personName) => {
+      const id = crypto.randomUUID();
+      const qrToken = generateQrToken(targetEvent.name);
+      const qrPayload = createSignedQrPayload(
+        { t: qrToken, e: targetEvent.id, p: id, n: personName, iat },
+        targetEvent.signingSecret
+      );
+      return {
+        id,
+        name: personName,
+        phone: '',
+        seatOrGroup: '',
+        paymentStatus,
+        amountPaid: amount,
+        qrToken,
+        qrPayload,
+      };
+    });
+    const createdList = await bulkInsertParticipantsInDb(session.userId, targetEvent.id, prepared);
+    setState((prev) => ({
+      ...prev,
+      participants: [...createdList, ...prev.participants],
+    }));
+    return createdList.length;
+  };
+
   const handleUpdateParticipant = (participantId: string, data: ParticipantDraft) => {
     setDbError(null);
     void updateParticipantInDb(session.userId, participantId, data)
@@ -1314,6 +1351,7 @@ export function App() {
         onClose={() => setShowAssistant(false)}
         currentView={view}
         onCreateEventFromAssistant={handleCreateEventAsync}
+        onAddParticipantsFromAssistant={handleAddParticipantsFromAssistant}
         onNavigateView={(nextView) => setView(nextView)}
         context={{
           view,

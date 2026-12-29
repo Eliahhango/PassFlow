@@ -1684,11 +1684,125 @@ function extractEventFromConversation(
   };
 }
 
+function extractTravelersFromConversation(
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  currentMessage: string,
+  ctx: AssistContext
+): {
+  handled: boolean;
+  reply?: string;
+  proposedAction?: AssistantProposedAction | null;
+} {
+  const recentText = history.slice(-4).map((m) => m.content).join('\n');
+  const inAddFlow =
+    /\b(add\s+travelers?|one\s+name|two\s+names?|three\s+names?|paste\s+as\s+many|names?\s+per\s+person)\b/i.test(
+      recentText
+    ) ||
+    /\b(add|register|import)\b[\s\S]{0,30}\b(travelers?|passengers?|participants?|names?|people)\b/i.test(
+      currentMessage
+    );
+
+  if (!inAddFlow) {
+    return { handled: false };
+  }
+
+  const combinedHistory = [...history.map((m) => m.content), currentMessage].join('\n');
+  const wordsPerPerson = /\b(two|2)\s+names?\b/i.test(combinedHistory)
+    ? 2
+    : /\b(one|1|single)\s+name\b/i.test(combinedHistory)
+      ? 1
+      : /\b(three|3)\s+names?\b/i.test(combinedHistory)
+        ? 3
+        : null;
+
+  const trimmed = currentMessage.trim();
+  const isOnlyPreference =
+    /^(one|two|three|1|2|3|single|full)?\s*(names?)?\s*(per\s*(each|person)|each)?[\s!.,?]*$/i.test(
+      trimmed
+    ) ||
+    /^(yes|yeah|sure|ok|okay|let'?s\s+do\s+it)[\s!.,?]*$/i.test(trimmed);
+
+  if (isOnlyPreference) {
+    const modeLabel =
+      wordsPerPerson === 2
+        ? '**two names per person**'
+        : wordsPerPerson === 1
+          ? '**one name per person**'
+          : wordsPerPerson === 3
+            ? '**three names per person**'
+            : 'your preferred format';
+    const eventPart = ctx.eventName ? ` for **${ctx.eventName}**` : '';
+    return {
+      handled: true,
+      reply: `Got it — ${modeLabel}${eventPart}! Paste as many names as you have (separated by commas, new lines, or spaces), and let me know if they should be marked **Paid** or **Unpaid**.`,
+      proposedAction: null,
+    };
+  }
+
+  // Strip leading instruction words if any (e.g. "here are the names: ...")
+  const cleanedInput = trimmed
+    .replace(/^(here\s+(?:are|is)\s+(?:the\s+)?names?:?|add\s+(?:these\s+)?names?:?)\s*/i, '')
+    .replace(/\b(mark\s+(?:all\s+)?as\s+(?:paid|unpaid)|paid|unpaid)\b/gi, '')
+    .trim();
+
+  const paymentStatus: 'paid' | 'unpaid' = /\bunpaid\b/i.test(trimmed) ? 'unpaid' : 'paid';
+
+  let rawNames: string[] = [];
+  if (/[\r\n,;]/.test(cleanedInput)) {
+    rawNames = cleanedInput.split(/[\r\n,;]+|\s+and\s+/i);
+  } else if (wordsPerPerson && wordsPerPerson >= 1) {
+    const words = cleanedInput.split(/\s+/).filter(Boolean);
+    if (words.length >= wordsPerPerson) {
+      for (let i = 0; i < words.length; i += wordsPerPerson) {
+        rawNames.push(words.slice(i, i + wordsPerPerson).join(' '));
+      }
+    }
+  } else {
+    const words = cleanedInput.split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      rawNames = [cleanedInput];
+    }
+  }
+
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const r of rawNames) {
+    const clean = normalizePersonNameServer(r);
+    if (!clean || clean.length > 160) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      names.push(clean);
+    }
+  }
+
+  if (names.length === 0) {
+    return {
+      handled: true,
+      reply:
+        'I am ready whenever you are! Will you send **one name per person** or **two names per person**, and please paste the names you want to add.',
+      proposedAction: null,
+    };
+  }
+
+  const eventLabel = ctx.eventName || 'your active event';
+  return {
+    handled: true,
+    reply: `I normalized **${names.length} ${names.length === 1 ? 'traveler' : 'travelers'}** for **${eventLabel}**. Review the names below and confirm to generate their unique QR passes:`,
+    proposedAction: {
+      type: 'add_participants',
+      eventName: eventLabel,
+      names: names.slice(0, 200),
+      paymentStatus,
+    },
+  };
+}
+
 function localPassFlowHint(
   message: string,
   ctx: AssistContext,
   history: Array<{ role: 'user' | 'assistant'; content: string }> = []
-): { reply: string; proposedAction: AssistantProposedEventAction | null } {
+): { reply: string; proposedAction: AssistantProposedAction | null } {
   const q = message.toLowerCase().trim();
 
   if (/^(hi|hello|hey|habari|mambo|salam|good\s+(morning|afternoon|evening))[\s!.,?]*$/i.test(q)) {
@@ -1704,6 +1818,14 @@ function localPassFlowHint(
       reply:
         "You're welcome! Let me know what you'd like to tackle next, or ask if anything comes up while managing your event.",
       proposedAction: null,
+    };
+  }
+
+  const travelerExtraction = extractTravelersFromConversation(history, message, ctx);
+  if (travelerExtraction.handled && travelerExtraction.reply) {
+    return {
+      reply: travelerExtraction.reply,
+      proposedAction: travelerExtraction.proposedAction ?? null,
     };
   }
 
@@ -1796,18 +1918,66 @@ interface AssistantProposedEventAction {
   };
 }
 
-function extractProposedEventFromReply(rawReply: string): {
+interface AssistantProposedParticipantsAction {
+  type: 'add_participants';
+  eventName: string;
+  names: string[];
+  paymentStatus: 'paid' | 'unpaid';
+}
+
+type AssistantProposedAction =
+  | AssistantProposedEventAction
+  | AssistantProposedParticipantsAction;
+
+function extractProposedEventFromReply(
+  rawReply: string,
+  ctx?: AssistContext
+): {
   cleanReply: string;
-  proposedAction: AssistantProposedEventAction | null;
+  proposedAction: AssistantProposedAction | null;
 } {
-  const blockRegex = /```(?:json)?\s*(\{[\s\S]*?"proposedEvent"[\s\S]*?\})\s*```/i;
+  const blockRegex = /```(?:json)?\s*(\{[\s\S]*?(?:"proposedEvent"|"proposedParticipants")[\s\S]*?\})\s*```/i;
   const match = blockRegex.exec(rawReply);
   if (!match) {
     return { cleanReply: rawReply.trim(), proposedAction: null };
   }
   const cleanReply = rawReply.replace(blockRegex, '').trim();
   try {
-    const parsed = JSON.parse(match[1]) as { proposedEvent?: Record<string, unknown> };
+    const parsed = JSON.parse(match[1]) as {
+      proposedEvent?: Record<string, unknown>;
+      proposedParticipants?: {
+        names?: unknown[];
+        paymentStatus?: unknown;
+      };
+    };
+
+    if (parsed?.proposedParticipants && Array.isArray(parsed.proposedParticipants.names)) {
+      const seen = new Set<string>();
+      const names: string[] = [];
+      for (const raw of parsed.proposedParticipants.names) {
+        if (typeof raw !== 'string') continue;
+        const clean = normalizePersonNameServer(raw);
+        if (!clean || clean.length > 160) continue;
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          names.push(clean);
+        }
+      }
+      if (names.length > 0) {
+        return {
+          cleanReply,
+          proposedAction: {
+            type: 'add_participants',
+            eventName: ctx?.eventName || 'Active Event',
+            names: names.slice(0, 200),
+            paymentStatus:
+              parsed.proposedParticipants.paymentStatus === 'unpaid' ? 'unpaid' : 'paid',
+          },
+        };
+      }
+    }
+
     const ev = parsed?.proposedEvent;
     if (!ev || typeof ev !== 'object') {
       return { cleanReply, proposedAction: null };
@@ -1997,7 +2167,11 @@ Unlike a static FAQ bot, you chat naturally with the organizer to understand wha
 \`\`\`json
 {"proposedEvent":{"name":"...","eventType":"round-trip","date":"YYYY-MM-DD","time":"08:00","origin":"...","destination":"...","capacity":null,"ticketPrice":3000,"currency":"TSH","welcomeMessage":"Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready."}}
 \`\`\`
-- Never tell the user an event has been created unless they confirm the action card.
+- Never tell the user an event has been created or travelers have been added unless they confirm the action card.
+- If the user wants to add travelers or pastes a list of names (and you know whether they are using 1 name per person, 2 names per person, or comma/line-separated full names), normalize each name to Title Case and append a JSON block at the very end:
+\`\`\`json
+{"proposedParticipants":{"names":["Amina Hassan","John Mushi"],"paymentStatus":"paid"}}
+\`\`\`
 - For general questions (scanner, duplicates, sharing links, CSV/multiple names), answer clearly in plain English and offer a helpful next step.
 Live context: ${contextSummary}.
 PassFlow features:
@@ -2284,11 +2458,11 @@ app.post('/api/ai/assist/stream', requireAuth, async (req: AuthedRequest, res) =
   const finalizeAndSave = async (
     rawReply: string,
     source: 'openrouter' | 'local',
-    explicitAction?: AssistantProposedEventAction | null
+    explicitAction?: AssistantProposedAction | null
   ) => {
     const extracted = explicitAction
       ? { cleanReply: rawReply.trim(), proposedAction: explicitAction }
-      : extractProposedEventFromReply(rawReply);
+      : extractProposedEventFromReply(rawReply, ctx);
     const finalReply =
       extracted.cleanReply || 'Everything is ready — would you like me to create this event for you?';
 

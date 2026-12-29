@@ -378,7 +378,7 @@ export interface AiMessageRecord {
   role: 'user' | 'assistant';
   content: string;
   feedback?: 'up' | 'down' | null;
-  proposed_action?: AssistantProposedEventAction | null;
+  proposed_action?: AssistantProposedAction | null;
   action_status?: 'pending' | 'creating' | 'created' | 'dismissed' | null;
   created_at: string;
 }
@@ -439,6 +439,17 @@ export async function updateAiMessageActionStatus(
   });
 }
 
+export interface AssistantProposedParticipantsAction {
+  type: 'add_participants';
+  eventName: string;
+  names: string[];
+  paymentStatus: 'paid' | 'unpaid';
+}
+
+export type AssistantProposedAction =
+  | AssistantProposedEventAction
+  | AssistantProposedParticipantsAction;
+
 export interface StreamDonePayload {
   conversationId: string;
   conversationTitle?: string;
@@ -446,7 +457,7 @@ export interface StreamDonePayload {
   assistantMessageId: string | null;
   reply: string;
   source: 'openrouter' | 'local';
-  proposedAction?: AssistantProposedEventAction | null;
+  proposedAction?: AssistantProposedAction | null;
 }
 
 export async function streamPassFlowAssistant(input: {
