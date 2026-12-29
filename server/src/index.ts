@@ -193,6 +193,7 @@ app.get('/health', async (req, res) => {
   console.log(
     'IPDEBUG',
     JSON.stringify({
+      url: req.originalUrl,
       ip: req.ip,
       socket: req.socket.remoteAddress,
       xff: req.headers['x-forwarded-for'],
