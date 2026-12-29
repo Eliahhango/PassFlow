@@ -8,13 +8,13 @@ interface MemoryEntry {
 
 export class PostgresRateLimitStore implements Store {
   localKeys = false;
-  private readonly keyPrefix: string;
+  readonly prefix: string;
   private windowMs = 15 * 60 * 1000;
   private readonly fallback = new Map<string, MemoryEntry>();
   private ops = 0;
 
   constructor(name: string) {
-    this.keyPrefix = `rl:${name}`;
+    this.prefix = `rl:${name}`;
   }
 
   init(options: Options): void {
@@ -44,7 +44,7 @@ export class PostgresRateLimitStore implements Store {
   }
 
   async increment(key: string): Promise<IncrementResponse> {
-    const fullKey = `${this.keyPrefix}:${key}`;
+    const fullKey = `${this.prefix}:${key}`;
     try {
       const res = await pool.query(
         `insert into rate_limit_hits (key, hits, reset_at)
@@ -75,7 +75,7 @@ export class PostgresRateLimitStore implements Store {
   }
 
   async decrement(key: string): Promise<void> {
-    const fullKey = `${this.keyPrefix}:${key}`;
+    const fullKey = `${this.prefix}:${key}`;
     try {
       await pool.query(
         `update rate_limit_hits
@@ -91,7 +91,7 @@ export class PostgresRateLimitStore implements Store {
   }
 
   async resetKey(key: string): Promise<void> {
-    const fullKey = `${this.keyPrefix}:${key}`;
+    const fullKey = `${this.prefix}:${key}`;
     try {
       await pool.query('delete from rate_limit_hits where key = $1', [fullKey]);
     } catch {
