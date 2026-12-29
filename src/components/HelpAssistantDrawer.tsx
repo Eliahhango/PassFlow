@@ -242,7 +242,7 @@ export function HelpAssistantDrawer({
     }
   }, []);
 
-  // Load user's conversations on open
+  // Load user's conversations whenever drawer opens
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -260,7 +260,8 @@ export function HelpAssistantDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, activeConvId, loadConversationMessages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 
@@ -304,10 +305,29 @@ export function HelpAssistantDrawer({
           );
         },
         onDone: (payload) => {
+          const resolvedTitle = payload.conversationTitle || activeTitle;
           setActiveConvId(payload.conversationId);
-          if (payload.conversationTitle) {
-            setActiveTitle(payload.conversationTitle);
-          }
+          setActiveTitle(resolvedTitle);
+          setConversations((prev) => {
+            const exists = prev.some((c) => c.id === payload.conversationId);
+            const nowIso = new Date().toISOString();
+            if (exists) {
+              return prev.map((c) =>
+                c.id === payload.conversationId
+                  ? { ...c, title: resolvedTitle, updated_at: nowIso }
+                  : c
+              );
+            }
+            return [
+              {
+                id: payload.conversationId,
+                title: resolvedTitle,
+                created_at: nowIso,
+                updated_at: nowIso,
+              },
+              ...prev,
+            ];
+          });
           setMessages((prev) =>
             prev.map((m) => {
               if (opts.tempUserId && m.id === opts.tempUserId && payload.userMessageId) {
@@ -408,7 +428,7 @@ export function HelpAssistantDrawer({
     await runStream({
       promptText: userMsg.content,
       historyForApi: historyBefore,
-      truncateFromMessageId: assistantMsgId.includes('-') ? null : assistantMsgId,
+      truncateFromMessageId: assistantMsgId.length === 36 ? assistantMsgId : null,
       skipUserInsert: true,
       streamingMsgId,
     });
@@ -440,7 +460,7 @@ export function HelpAssistantDrawer({
     await runStream({
       promptText: trimmed,
       historyForApi: historyBefore,
-      truncateFromMessageId: userMsgId.includes('-') ? null : userMsgId,
+      truncateFromMessageId: userMsgId.length === 36 ? userMsgId : null,
       streamingMsgId,
       tempUserId,
     });
@@ -735,8 +755,14 @@ export function HelpAssistantDrawer({
             <button
               type="button"
               onClick={() => {
-                setShowHistory((v) => !v);
+                const next = !showHistory;
+                setShowHistory(next);
                 setShowMoreMenu(false);
+                if (next) {
+                  void listAiConversations()
+                    .then(setConversations)
+                    .catch(() => undefined);
+                }
               }}
               title="Conversation history"
               aria-label="Conversation history"
