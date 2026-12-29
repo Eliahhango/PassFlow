@@ -1580,42 +1580,204 @@ interface AssistContext {
   returnedCount?: number;
 }
 
-function localPassFlowHint(message: string, ctx: AssistContext): string {
+function extractEventFromConversation(
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  currentMessage: string
+): {
+  isCreatingEvent: boolean;
+  proposedAction: AssistantProposedEventAction | null;
+  missingPrompt?: string;
+} {
+  const userTexts = [
+    ...history.filter((m) => m.role === 'user').map((m) => m.content),
+    currentMessage,
+  ];
+  const combined = userTexts.join('\n');
+  const lower = combined.toLowerCase();
+
+  const wantsEvent =
+    /\b(create|make|set\s*up|add|new|organize|organise|start|plan)\b[\s\S]{0,40}\b(event|trip|journey|tour|bus)\b/i.test(
+      combined
+    ) ||
+    (/\bname\s+(?:is|:)\s*/i.test(combined) && /\bfrom\s+.+?\s+to\s+/i.test(combined));
+
+  if (!wantsEvent) {
+    return { isCreatingEvent: false, proposedAction: null };
+  }
+
+  let name = '';
+  const nameMatch =
+    /(?:event\s+name|trip\s+name|name)\s*(?:is|:|=)\s*["']?([^,\n.;]+)["']?/i.exec(combined) ||
+    /(?:called|named|titled)\s+["']?([^,\n.;]+)["']?/i.exec(combined);
+  if (nameMatch) {
+    name = nameMatch[1].trim().slice(0, 160);
+  }
+
+  let origin = '';
+  let destination = '';
+  const routeMatch =
+    /\bfrom\s+([^,\n]+?)\s+to\s+([^,\n]+?)(?=\s+(?:on|at|date|time|price|ticket|capacity|for)\b|[,.]|$)/i.exec(
+      combined
+    );
+  if (routeMatch) {
+    origin = routeMatch[1].trim().slice(0, 200);
+    destination = routeMatch[2].trim().slice(0, 200);
+  } else {
+    const originMatch = /(?:origin|departure(?:\s+point)?|venue|from)\s*(?:is|:|=)\s*([^,\n.;]+)/i.exec(
+      combined
+    );
+    if (originMatch) origin = originMatch[1].trim().slice(0, 200);
+    const destMatch = /(?:destination|to)\s*(?:is|:|=)\s*([^,\n.;]+)/i.exec(combined);
+    if (destMatch) destination = destMatch[1].trim().slice(0, 200);
+  }
+
+  if (!name || !origin) {
+    const missing: string[] = [];
+    if (!name) missing.push('the **event name**');
+    if (!origin) missing.push('the **departure point / venue** (and destination if round-trip)');
+    return {
+      isCreatingEvent: true,
+      proposedAction: null,
+      missingPrompt: `I'd be happy to set that up for you! Could you share ${missing.join(' and ')}? You can also include the date, time, and ticket price (defaults to 3,000 TSH if you'd like).`,
+    };
+  }
+
+  const eventType: 'round-trip' | 'single-entry' =
+    /\bsingle[\s-]?entry\b|\bone[\s-]?way\b/i.test(lower) ? 'single-entry' : 'round-trip';
+
+  const dateMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(combined);
+  const date = dateMatch ? dateMatch[1] : new Date().toISOString().slice(0, 10);
+
+  const timeMatch = /\b(\d{1,2}):(\d{2})\b/.exec(combined);
+  const time = timeMatch
+    ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`
+    : '08:00';
+
+  const priceMatch =
+    /(?:ticket\s*price|price|cost|fee|amount)\s*(?:is|of|:|=)?\s*(\d[\d,]*)\s*(TSH|KES|USD|EUR|GBP)?/i.exec(
+      combined
+    ) || /\b(\d[\d,]*)\s*(TSH|KES|USD|EUR|GBP)\b/i.exec(combined);
+  const ticketPrice = priceMatch ? Number(priceMatch[1].replace(/,/g, '')) : 3000;
+  const currency = priceMatch?.[2] ? priceMatch[2].toUpperCase() : 'TSH';
+
+  const capMatch = /\bcapacity\s*(?:is|of|:|=)?\s*(\d+)\b/i.exec(combined);
+  const capacity = capMatch ? Number(capMatch[1]) : null;
+
+  return {
+    isCreatingEvent: true,
+    proposedAction: {
+      type: 'create_event',
+      event: {
+        name,
+        eventType,
+        date,
+        time,
+        origin,
+        destination: eventType === 'round-trip' ? destination : '',
+        capacity: capacity && capacity > 0 ? capacity : null,
+        ticketPrice: Number.isFinite(ticketPrice) && ticketPrice >= 0 ? ticketPrice : 3000,
+        currency,
+        welcomeMessage:
+          'Welcome aboard! Please arrive 20 minutes early with your digital QR pass ready.',
+      },
+    },
+  };
+}
+
+function localPassFlowHint(
+  message: string,
+  ctx: AssistContext,
+  history: Array<{ role: 'user' | 'assistant'; content: string }> = []
+): { reply: string; proposedAction: AssistantProposedEventAction | null } {
   const q = message.toLowerCase().trim();
 
   if (/^(hi|hello|hey|habari|mambo|salam|good\s+(morning|afternoon|evening))[\s!.,?]*$/i.test(q)) {
     const eventPart = ctx.eventName ? `**${ctx.eventName}**` : 'your event or trip';
-    return `Hi! I'm here to help you run ${eventPart} smoothly. What are you working on right now — setting up the event, adding travelers, sharing ticket links, or scanning passes at the gate?`;
+    return {
+      reply: `Hi! I'm here to help you run ${eventPart} smoothly. What are you working on right now — setting up an event, adding travelers, sharing ticket links, or scanning passes at the gate?`,
+      proposedAction: null,
+    };
   }
 
   if (/^(thanks|thank you|asante|ok|okay|cool|got it|great|nice)[\s!.,?]*$/i.test(q)) {
-    return "You're welcome! Let me know what you'd like to tackle next, or ask if anything comes up while managing your event.";
+    return {
+      reply:
+        "You're welcome! Let me know what you'd like to tackle next, or ask if anything comes up while managing your event.",
+      proposedAction: null,
+    };
+  }
+
+  const eventExtraction = extractEventFromConversation(history, message);
+  if (eventExtraction.isCreatingEvent) {
+    if (eventExtraction.proposedAction) {
+      const ev = eventExtraction.proposedAction.event;
+      const routeText = ev.destination ? `${ev.origin} → ${ev.destination}` : ev.origin;
+      return {
+        reply: `I have all the details ready for **${ev.name}** (${routeText} on **${ev.date}** at **${ev.time}**, **${ev.currency} ${ev.ticketPrice.toLocaleString()}**). Would you like me to create and set up this event for you now?`,
+        proposedAction: eventExtraction.proposedAction,
+      };
+    }
+    return {
+      reply: eventExtraction.missingPrompt || 'Tell me the event name and departure point so I can set it up for you.',
+      proposedAction: null,
+    };
   }
 
   if (q.includes('camera') || (q.includes('scan') && q.includes('not working'))) {
-    return 'If the camera is not opening, make sure your browser has camera permission enabled and you are on HTTPS (`passflow.eliflix.space`). While we sort that out, you can also type or paste any `PF-...` ticket code in the manual check-in box right below the scanner. Are you testing on a phone or a laptop?';
+    return {
+      reply:
+        'If the camera is not opening, make sure your browser has camera permission enabled and you are on HTTPS (`passflow.eliflix.space`). While we sort that out, you can also type or paste any `PF-...` ticket code in the manual check-in box right below the scanner. Are you testing on a phone or a laptop?',
+      proposedAction: null,
+    };
   }
   if (q.includes('duplicate') || q.includes('already')) {
-    return 'A **Duplicate** alert means that ticket was already scanned on the current leg (Departure or Return), and PassFlow shows who scanned it and when. Is this someone trying to reuse a screenshot, or are they boarding the return trip?';
+    return {
+      reply:
+        'A **Duplicate** alert means that ticket was already scanned on the current leg (Departure or Return), and PassFlow shows who scanned it and when. Is this someone trying to reuse a screenshot, or are they boarding the return trip?',
+      proposedAction: null,
+    };
   }
   if (q.includes('unpaid') || q.includes('payment')) {
-    return 'Unpaid tickets are blocked at the gate automatically. Open **People**, find the traveler, click **Edit** (or toggle **Paid**), and save — their existing QR pass will work right away. Would you like to update one person or a whole group?';
+    return {
+      reply:
+        'Unpaid tickets are blocked at the gate automatically. Open **People**, find the traveler, click **Edit** (or toggle **Paid**), and save — their existing QR pass will work right away. Would you like to update one person or a whole group?',
+      proposedAction: null,
+    };
   }
-  if (q.includes('share') || q.includes('link') || q.includes('ticket')) {
-    return 'Open **People**, find the traveler, and click **Share Link** (or open **QR Pass** and copy the link) to send via WhatsApp or SMS — travelers open it directly with no login or app install needed. Are you sharing links one by one or preparing a group trip?';
+  if (q.includes('share') || q.includes('link')) {
+    return {
+      reply:
+        'Open **People**, find the traveler, and click **Share Link** (or open **QR Pass** and copy the link) to send via WhatsApp or SMS — travelers open it directly with no login or app install needed. Are you sharing links one by one or preparing a group trip?',
+      proposedAction: null,
+    };
   }
   if (q.includes('return') || q.includes('missing') || q.includes('back')) {
-    return 'For **Round-Trip** events, open **Scanner** and switch the top toggle from **Departure** to **Return Leg** before heading back. Anyone who boarded earlier but has not scanned back in appears under **Not Yet Returned**. Are you getting ready for the return trip now?';
+    return {
+      reply:
+        'For **Round-Trip** events, open **Scanner** and switch the top toggle from **Departure** to **Return Leg** before heading back. Anyone who boarded earlier but has not scanned back in appears under **Not Yet Returned**. Are you getting ready for the return trip now?',
+      proposedAction: null,
+    };
   }
   if (q.includes('name') || q.includes('multiple') || q.includes('csv') || q.includes('bulk')) {
-    return 'Under **People** → **Register Traveler**, switch to **Multiple Names** to type or paste names (AI Auto-Add normalizes them automatically), or use **Import CSV** (`Name, Phone, Seat, Paid/Unpaid`). How many travelers are you adding today?';
+    return {
+      reply:
+        'Under **People** → **Register Traveler**, switch to **Multiple Names** to type or paste names (AI Auto-Add normalizes them automatically), or use **Import CSV** (`Name, Phone, Seat, Paid/Unpaid`). How many travelers are you adding today?',
+      proposedAction: null,
+    };
   }
   if (q.includes('fake') || q.includes('tamper') || q.includes('invalid') || q.includes('signature')) {
-    return 'Every PassFlow QR code is signed with your event secret. An **Invalid Signature** alert means the QR was altered, belongs to another event, or is not a genuine PassFlow pass. Did this happen on a specific traveler’s ticket?';
+    return {
+      reply:
+        'Every PassFlow QR code is signed with your event secret. An **Invalid Signature** alert means the QR was altered, belongs to another event, or is not a genuine PassFlow pass. Did this happen on a specific traveler’s ticket?',
+      proposedAction: null,
+    };
   }
 
   const eventLabel = ctx.eventName ? ` for **${ctx.eventName}**` : '';
-  return `I'd be glad to help${eventLabel}! Tell me a bit more about what you want to do — for example, are you setting up an event, registering travelers, sharing ticket links, or scanning passes at the gate?`;
+  return {
+    reply: `I'd be glad to help${eventLabel}! Tell me a bit more about what you want to do — for example, are you setting up an event, registering travelers, sharing ticket links, or scanning passes at the gate?`,
+    proposedAction: null,
+  };
 }
 
 interface AssistantProposedEventAction {
@@ -1725,7 +1887,8 @@ app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
 
     const apiKey = process.env.OPENROUTER_API_KEY?.trim();
     if (!apiKey) {
-      return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+      const fb = localPassFlowHint(message, ctx, history);
+      return res.json({ reply: fb.reply, source: 'local', proposedAction: fb.proposedAction });
     }
 
     const contextSummary = [
@@ -1781,7 +1944,8 @@ PassFlow features:
       });
 
       if (!response.ok) {
-        return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+        const fb = localPassFlowHint(message, ctx, history);
+        return res.json({ reply: fb.reply, source: 'local', proposedAction: fb.proposedAction });
       }
 
       const payload = (await response.json()) as {
@@ -1789,7 +1953,8 @@ PassFlow features:
       };
       const rawReply = payload.choices?.[0]?.message?.content?.trim();
       if (!rawReply) {
-        return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+        const fb = localPassFlowHint(message, ctx, history);
+        return res.json({ reply: fb.reply, source: 'local', proposedAction: fb.proposedAction });
       }
 
       const { cleanReply, proposedAction } = extractProposedEventFromReply(rawReply);
@@ -1799,7 +1964,8 @@ PassFlow features:
         proposedAction,
       });
     } catch {
-      return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+      const fb = localPassFlowHint(message, ctx, history);
+      return res.json({ reply: fb.reply, source: 'local', proposedAction: fb.proposedAction });
     }
   } catch {
     return res.status(400).json({ error: 'Could not get a hint right now.' });
