@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { pool } from './db.js';
@@ -7,7 +8,7 @@ const isDevelopment = process.env.NODE_ENV === 'development';
 if (!rawSecret && !isDevelopment) {
   throw new Error('JWT_SECRET environment variable is required.');
 }
-const JWT_SECRET = rawSecret || 'passflow-local-dev-secret-only';
+const JWT_SECRET = rawSecret || crypto.randomBytes(32).toString('hex');
 
 const TOKEN_TTL = '12h';
 
