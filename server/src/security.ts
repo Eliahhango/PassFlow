@@ -10,35 +10,46 @@ export function passwordPolicyError(password: string): string | null {
   return null;
 }
 
-export async function isBreachedPassword(password: string): Promise<boolean> {
-  try {
-    const digest = crypto.createHash('sha1').update(password).digest('hex').toUpperCase();
-    const prefix = digest.slice(0, 5);
-    const suffix = digest.slice(5);
+export class BreachCheckUnavailableError extends Error {
+  constructor() {
+    super('Password breach check is temporarily unavailable.');
+    this.name = 'BreachCheckUnavailableError';
+  }
+}
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    try {
-      const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
-        headers: { 'Add-Padding': 'true', 'User-Agent': 'PassFlow-Password-Check' },
-        signal: controller.signal,
-      });
-      if (!res.ok) return false;
-      const body = await res.text();
-      for (const line of body.split('\n')) {
-        const [hashSuffix, count] = line.trim().split(':');
-        if (hashSuffix && hashSuffix.toUpperCase() === suffix) {
-          return Number(count ?? 0) > 0;
-        }
-      }
-      return false;
-    } finally {
-      clearTimeout(timer);
+export async function isBreachedPassword(password: string): Promise<boolean> {
+  const digest = crypto.createHash('sha1').update(password).digest('hex').toUpperCase();
+  const prefix = digest.slice(0, 5);
+  const suffix = digest.slice(5);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { 'Add-Padding': 'true', 'User-Agent': 'PassFlow-Password-Check' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new BreachCheckUnavailableError();
     }
-  } catch {
+    const body = await res.text();
+    for (const line of body.split('\n')) {
+      const [hashSuffix, count] = line.trim().split(':');
+      if (hashSuffix && hashSuffix.toUpperCase() === suffix) {
+        return Number(count ?? 0) > 0;
+      }
+    }
     return false;
+  } catch (err) {
+    if (err instanceof BreachCheckUnavailableError) throw err;
+    throw new BreachCheckUnavailableError();
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export const BREACHED_PASSWORD_ERROR =
   'This password has appeared in a known data breach. Please choose a different password.';
+
+export const BREACH_CHECK_UNAVAILABLE_ERROR =
+  'We could not verify your password right now. Please try again in a moment.';

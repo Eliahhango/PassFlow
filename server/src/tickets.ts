@@ -10,7 +10,7 @@ export interface QrPayloadClaims {
 
 export type VerifyScannedQrResult =
   | { valid: true; token: string; claims: QrPayloadClaims | null; isSigned: boolean }
-  | { valid: false; reason: string; token: string; claimedName?: string };
+  | { valid: false; reason: string; token: string };
 
 function fromBase64Url(str: string): Buffer | null {
   try {
@@ -61,25 +61,12 @@ export function verifyScannedQrInput(
       };
     }
     const [, encodedClaims, providedSig] = parts;
-    let claimedName: string | undefined;
-    let claimedToken = trimmed.slice(0, 24);
-    try {
-      const decoded = fromBase64Url(encodedClaims);
-      if (decoded) {
-        const parsed = JSON.parse(decoded.toString('utf8')) as Partial<QrPayloadClaims>;
-        if (parsed.n) claimedName = String(parsed.n);
-        if (parsed.t) claimedToken = String(parsed.t);
-      }
-    } catch {
-      // Ignore unparseable claims
-    }
 
     if (!signingSecret) {
       return {
         valid: false,
         reason: 'This event is missing its verification key. Recreate the pass before boarding.',
-        token: claimedToken,
-        claimedName,
+        token: trimmed.slice(0, 24),
       };
     }
 
@@ -87,11 +74,8 @@ export function verifyScannedQrInput(
     if (!safeEqualString(providedSig, expectedSig)) {
       return {
         valid: false,
-        reason: claimedName
-          ? `This pass looks fake or edited (it shows the name ${claimedName}, but its security check failed). Do not allow boarding.`
-          : 'This pass looks fake or edited and failed our security check. Do not allow boarding.',
-        token: claimedToken,
-        claimedName,
+        reason: 'This pass looks fake or edited and failed our security check. Do not allow boarding.',
+        token: trimmed.slice(0, 23).replace(/^PF1\./, ''),
       };
     }
 

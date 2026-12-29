@@ -6,8 +6,10 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import { initDatabase, pool } from './db.js';
+import { PostgresRateLimitStore } from './rateLimitStore.js';
 import {
   BREACHED_PASSWORD_ERROR,
+  BREACH_CHECK_UNAVAILABLE_ERROR,
   isBreachedPassword,
   passwordPolicyError,
 } from './security.js';
@@ -15,9 +17,6 @@ import { verifyScannedQrInput } from './tickets.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
-
-const MAX_FAILED_LOGINS = 5;
-const LOGIN_LOCK_MINUTES = 15;
 
 const allowedOrigins = (process.env.CORS_ORIGIN || 'https://pass-flow-sigma.vercel.app')
   .split(',')
@@ -38,7 +37,6 @@ app.use(
     credentials: false,
   })
 );
-app.use(express.json({ limit: '250kb' }));
 
 app.use('/api', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -51,6 +49,7 @@ const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please wait a few minutes and try again.' },
+  store: new PostgresRateLimitStore('api'),
 });
 
 const authLimiter = rateLimit({
@@ -60,6 +59,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please wait a few minutes and try again.' },
+  store: new PostgresRateLimitStore('auth'),
 });
 
 const signupLimiter = rateLimit({
@@ -68,6 +68,16 @@ const signupLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many sign-up attempts. Please wait and try again later.' },
+  store: new PostgresRateLimitStore('signup'),
+});
+
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset requests. Please wait a few minutes and try again.' },
+  store: new PostgresRateLimitStore('forgot'),
 });
 
 const changePasswordLimiter = rateLimit({
@@ -76,6 +86,7 @@ const changePasswordLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many password change attempts. Please wait a few minutes.' },
+  store: new PostgresRateLimitStore('change-password'),
 });
 
 const publicTicketLimiter = rateLimit({
@@ -84,9 +95,11 @@ const publicTicketLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many ticket requests. Please try again shortly.' },
+  store: new PostgresRateLimitStore('public-ticket'),
 });
 
 app.use('/api', apiLimiter);
+app.use(express.json({ limit: '250kb' }));
 
 let dummyHashPromise: Promise<string> | null = null;
 function getDummyHash(): Promise<string> {
@@ -96,12 +109,66 @@ function getDummyHash(): Promise<string> {
   return dummyHashPromise;
 }
 
-function validTimestampOrNow(value: unknown): string {
-  if (typeof value === 'string' && value.trim()) {
-    const t = Date.parse(value);
-    if (!Number.isNaN(t)) return new Date(t).toISOString();
+async function rejectIfBreached(res: Response, password: string): Promise<boolean> {
+  try {
+    if (await isBreachedPassword(password)) {
+      res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
+      return true;
+    }
+    return false;
+  } catch {
+    res.status(503).json({ error: BREACH_CHECK_UNAVAILABLE_ERROR });
+    return true;
   }
-  return new Date().toISOString();
+}
+
+const SIGNUP_NEUTRAL_MESSAGE =
+  'If this email is available, your account has been created. Please sign in with your details.';
+
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_LOCK_MINUTES = 15;
+
+function loginAttemptKey(email: string, ip: string): string {
+  return crypto.createHash('sha256').update(`${email}|${ip}`).digest('hex');
+}
+
+async function recordLoginFailure(key: string): Promise<void> {
+  await pool.query(
+    `insert into login_attempts (key, attempts, locked_until, updated_at)
+     values ($1, 1, null, now())
+     on conflict (key) do update set
+       attempts = case
+         when login_attempts.locked_until is not null and login_attempts.locked_until <= now() then 1
+         else login_attempts.attempts + 1
+       end,
+       locked_until = case
+         when login_attempts.locked_until is not null and login_attempts.locked_until > now()
+           then login_attempts.locked_until
+         when (case
+           when login_attempts.locked_until is not null and login_attempts.locked_until <= now() then 1
+           else login_attempts.attempts + 1
+         end) >= $2
+           then now() + make_interval(mins => $3)
+         else null
+       end,
+       updated_at = now()`,
+    [key, MAX_LOGIN_FAILURES, LOGIN_LOCK_MINUTES]
+  );
+}
+
+function clampTimestamp(value: unknown, earliest?: string | Date | null): string {
+  const now = Date.now();
+  const maxFuture = now + 5 * 60 * 1000;
+  let t = NaN;
+  if (typeof value === 'string' && value.trim()) {
+    t = Date.parse(value);
+  }
+  if (Number.isNaN(t) || t > maxFuture) t = now;
+  if (earliest) {
+    const earliestMs = earliest instanceof Date ? earliest.getTime() : Date.parse(earliest);
+    if (!Number.isNaN(earliestMs) && t < earliestMs) t = earliestMs;
+  }
+  return new Date(t).toISOString();
 }
 
 app.get('/health', async (_req, res) => {
@@ -193,50 +260,26 @@ app.post('/api/auth/signup', signupLimiter, async (req, res) => {
     if (policyError) {
       return res.status(400).json({ error: policyError });
     }
-    if (await isBreachedPassword(password)) {
-      return res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
-    }
-
-    const existing = await pool.query('select id from users where email = $1', [email]);
-    if (existing.rowCount && existing.rowCount > 0) {
-      return res.status(409).json({
-        error:
-          'We could not create an account with those details. If you already have an account, please sign in instead.',
-      });
-    }
+    if (await rejectIfBreached(res, password)) return;
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      `insert into users (name, email, organization, password_hash)
-       values ($1, $2, $3, $4)
-       returning id, name, email, organization, token_version`,
-      [name, email, organization, passwordHash]
-    );
-
-    const user = result.rows[0];
-    const token = signAuthToken({
-      userId: user.id,
-      email: user.email,
-      tv: Number(user.token_version ?? 0),
-    });
-    return res.status(201).json({
-      token,
-      user: {
-        userId: user.id,
-        name: user.name,
-        email: user.email,
-        organization: user.organization ?? undefined,
-      },
-    });
-  } catch (err) {
-    if ((err as { code?: string })?.code === '23505') {
-      return res.status(409).json({
-        error:
-          'We could not create an account with those details. If you already have an account, please sign in instead.',
-      });
+    const existing = await pool.query('select id from users where email = $1', [email]);
+    if (!existing.rowCount || existing.rowCount === 0) {
+      try {
+        await pool.query(
+          `insert into users (name, email, organization, password_hash)
+           values ($1, $2, $3, $4)`,
+          [name, email, organization, passwordHash]
+        );
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        if (code !== '23505') throw err;
+      }
     }
+    return res.status(202).json({ ok: true, message: SIGNUP_NEUTRAL_MESSAGE });
+  } catch (err) {
     console.error('Signup error:', err);
-    return res.status(500).json({ error: 'Could not create your account. Please try again.' });
+    return res.status(500).json({ error: 'Could not complete your request. Please try again.' });
   }
 });
 
@@ -249,6 +292,21 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please enter both your email and password.' });
     }
 
+    const attemptKey = loginAttemptKey(email, req.ip || 'unknown');
+    const attemptRes = await pool.query(
+      'select attempts, locked_until from login_attempts where key = $1',
+      [attemptKey]
+    );
+    if (
+      attemptRes.rowCount &&
+      attemptRes.rows[0].locked_until &&
+      new Date(attemptRes.rows[0].locked_until).getTime() > Date.now()
+    ) {
+      return res.status(429).json({
+        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+      });
+    }
+
     const result = await pool.query(
       `select id, name, email, organization, password_hash, token_version,
               failed_login_attempts, locked_until
@@ -258,36 +316,18 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 
     if (!result.rowCount || result.rowCount === 0) {
       await bcrypt.compare(password, await getDummyHash());
+      await recordLoginFailure(attemptKey);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const user = result.rows[0];
-    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-      return res.status(429).json({
-        error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
-      });
-    }
-
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
-      const nextCount = Number(user.failed_login_attempts ?? 0) + 1;
-      if (nextCount >= MAX_FAILED_LOGINS) {
-        await pool.query(
-          `update users
-           set failed_login_attempts = 0,
-               locked_until = now() + make_interval(mins => $1)
-           where id = $2`,
-          [LOGIN_LOCK_MINUTES, user.id]
-        );
-      } else {
-        await pool.query('update users set failed_login_attempts = $1 where id = $2', [
-          nextCount,
-          user.id,
-        ]);
-      }
+      await recordLoginFailure(attemptKey);
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
+    await pool.query('delete from login_attempts where key = $1', [attemptKey]);
     if (Number(user.failed_login_attempts ?? 0) > 0 || user.locked_until) {
       await pool.query(
         'update users set failed_login_attempts = 0, locked_until = null where id = $1',
@@ -434,9 +474,7 @@ app.post(
       if (policyError) {
         return res.status(400).json({ error: policyError });
       }
-      if (await isBreachedPassword(newPassword)) {
-        return res.status(400).json({ error: BREACHED_PASSWORD_ERROR });
-      }
+      if (await rejectIfBreached(res, newPassword)) return;
 
       const userRes = await pool.query(
         'select id, email, password_hash, token_version from users where id = $1',
@@ -472,7 +510,7 @@ app.post(
   }
 );
 
-app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
+app.post('/api/auth/forgot-password', forgotPasswordLimiter, async (req, res) => {
   const neutralMessage =
     "If an account exists for that email, we've sent a password reset link.";
   try {
@@ -481,8 +519,9 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
 
+    const resendKey = process.env.RESEND_API_KEY;
     const userRes = await pool.query('select id, name, email from users where email = $1', [email]);
-    if (userRes.rowCount && userRes.rowCount > 0) {
+    if (resendKey && userRes.rowCount && userRes.rowCount > 0) {
       const user = userRes.rows[0];
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -502,25 +541,28 @@ app.post('/api/auth/forgot-password', authLimiter, async (req, res) => {
       );
       const resetUrl = `${appOrigin}/reset-password?token=${rawToken}`;
 
-      const resendKey = process.env.RESEND_API_KEY;
-      if (resendKey) {
-        const fromEmail = process.env.RESEND_FROM_EMAIL || 'PassFlow <no-reply@passflow.app>';
-        await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${resendKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [user.email],
-            subject: 'Reset your PassFlow password',
-            text: `Hi ${user.name},\n\nUse the link below to reset your PassFlow password (valid for 30 minutes):\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
-          }),
-        }).catch((mailErr) => console.error('Reset email dispatch failed:', mailErr));
-      } else {
-        console.info(`[PasswordReset] Reset link generated for ${user.email}: ${resetUrl}`);
-      }
+      const fromEmail = process.env.RESEND_FROM_EMAIL || 'PassFlow <no-reply@passflow.app>';
+      void fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [user.email],
+          subject: 'Reset your PassFlow password',
+          text: `Hi ${user.name},\n\nUse the link below to reset your PassFlow password (valid for 30 minutes):\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+        }),
+      })
+        .then((mailRes) => {
+          if (!mailRes.ok) {
+            console.error('Reset email dispatch failed with status', mailRes.status);
+          }
+        })
+        .catch(() => console.error('Reset email dispatch failed.'));
+    } else if (!resendKey) {
+      console.warn('Password reset requested but email delivery is not configured.');
     }
 
     return res.json({ ok: true, message: neutralMessage });
@@ -905,7 +947,12 @@ app.patch('/api/participants/:id/scan', requireAuth, async (req: AuthedRequest, 
       return res.status(400).json({ error: 'Invalid scan field.' });
     }
     const column = field === 'departed_at' ? 'departed_at' : 'returned_at';
-    const cleanTimestamp = validTimestampOrNow(timestamp);
+    const participantRes = await pool.query(
+      'select created_at from participants where id = $1 and user_id = $2',
+      [req.params.id, req.userId]
+    );
+    if (!participantRes.rowCount) return res.status(404).json({ error: 'Participant not found.' });
+    const cleanTimestamp = clampTimestamp(timestamp, participantRes.rows[0].created_at);
     const result = await pool.query(
       `update participants set ${column} = coalesce(${column}, $1)
        where id = $2 and user_id = $3 returning id`,
@@ -986,7 +1033,7 @@ app.post('/api/events/:eventId/scan', requireAuth, async (req: AuthedRequest, re
       const message = `Blocked fake or edited pass — ${verification.reason}`;
       const log = await writeLog({
         participantId: null,
-        participantName: verification.claimedName ?? null,
+        participantName: null,
         qrToken: token.slice(0, 120),
         outcome: 'invalid',
         message,
@@ -1168,10 +1215,10 @@ app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
       return res.status(400).json({ error: 'Invalid scan outcome.' });
     }
 
-    const evtCheck = await pool.query('select id from events where id = $1 and user_id = $2', [
-      b.eventId,
-      req.userId,
-    ]);
+    const evtCheck = await pool.query(
+      'select id, created_at from events where id = $1 and user_id = $2',
+      [b.eventId, req.userId]
+    );
     if (!evtCheck.rowCount) {
       return res.status(404).json({ error: 'Event not found.' });
     }
@@ -1188,7 +1235,7 @@ app.post('/api/scan-logs', requireAuth, async (req: AuthedRequest, res) => {
       participantId = partCheck.rows[0].id;
     }
 
-    const timestamp = validTimestampOrNow(b.timestamp);
+    const timestamp = clampTimestamp(b.timestamp, evtCheck.rows[0].created_at);
     const result = await pool.query(
       `insert into scan_logs
         (user_id, event_id, participant_id, participant_name, qr_token, mode, outcome, message, timestamp)
@@ -1226,6 +1273,10 @@ app.delete('/api/scan-logs/event/:eventId', requireAuth, async (req: AuthedReque
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Not found.' });
 });
 
 app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {

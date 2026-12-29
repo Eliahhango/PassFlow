@@ -105,5 +105,34 @@ export async function initDatabase(): Promise<void> {
     create index if not exists scan_logs_user_id_idx on scan_logs (user_id);
     create index if not exists scan_logs_event_id_idx on scan_logs (event_id);
     create index if not exists scan_logs_participant_id_idx on scan_logs (participant_id);
+
+    create table if not exists rate_limit_hits (
+      key text primary key,
+      hits integer not null,
+      reset_at timestamptz not null
+    );
+
+    create index if not exists rate_limit_hits_reset_at_idx on rate_limit_hits (reset_at);
+
+    create table if not exists login_attempts (
+      key text primary key,
+      attempts integer not null default 0,
+      locked_until timestamptz,
+      updated_at timestamptz not null default now()
+    );
+
+    create index if not exists login_attempts_updated_at_idx on login_attempts (updated_at);
   `);
+
+  try {
+    await pool.query("delete from login_attempts where updated_at < now() - interval '1 day'");
+    const sslRes = await pool.query(
+      'select coalesce(bool_or(ssl), false) as encrypted from pg_stat_ssl where pid = pg_backend_pid()'
+    );
+    console.log(
+      `Database connection is ${sslRes.rows[0]?.encrypted ? 'TLS-encrypted' : 'unencrypted'} (host: ${Boolean(connectionString?.includes('railway.internal')) ? 'Railway private network' : 'external'}).`
+    );
+  } catch (err) {
+    console.error('Database startup diagnostics failed:', err);
+  }
 }

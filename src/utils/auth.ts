@@ -40,7 +40,7 @@ export async function registerUser(input: {
   password: string;
 }): Promise<
   | { ok: true; session: AuthSession; needsConfirmation?: false }
-  | { ok: true; needsConfirmation: true; email: string }
+  | { ok: true; needsConfirmation: true; email: string; message: string }
   | { ok: false; error: string }
 > {
   const cleanName = input.name.trim();
@@ -59,15 +59,28 @@ export async function registerUser(input: {
   }
 
   try {
-    const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/signup', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: cleanName,
+    const res = await apiFetch<{ token?: string; user?: AuthSession; message?: string }>(
+      '/api/auth/signup',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          organization: cleanOrg,
+          password: input.password,
+        }),
+      }
+    );
+    if (!res.token || !res.user) {
+      return {
+        ok: true,
+        needsConfirmation: true,
         email: cleanEmail,
-        organization: cleanOrg,
-        password: input.password,
-      }),
-    });
+        message:
+          res.message ||
+          'If this email is available, your account has been created. Please sign in with your details.',
+      };
+    }
     setAuthToken(res.token);
     notify(res.user);
     return { ok: true, session: res.user };
@@ -203,5 +216,15 @@ export async function logoutUser(): Promise<void> {
     // Local sign-out still completes even if the server is unreachable.
   }
   setAuthToken(null);
+  try {
+    const keysToClear: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('passflow_offline_queue_v1_')) keysToClear.push(key);
+    }
+    keysToClear.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Ignore storage errors during sign-out.
+  }
   notify(null);
 }

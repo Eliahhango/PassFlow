@@ -404,6 +404,7 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -419,10 +420,45 @@ export function SignupPage({ onSuccess, onNavigate }: AuthPageProps) {
       setError(res.error);
       return;
     }
-    if (!res.needsConfirmation) {
-      onSuccess(res.session);
+    if (res.needsConfirmation) {
+      setConfirmation(res.message);
+      return;
     }
+    onSuccess(res.session);
   };
+
+  if (confirmation) {
+    return (
+      <AuthShell onNavigate={onNavigate}>
+        <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs lg:border-0 lg:p-0 lg:shadow-none">
+          <div>
+            <h1
+              className="text-2xl font-medium tracking-[-0.02em] text-zinc-950"
+              style={{ fontFamily: '"Outfit", "Inter", sans-serif' }}
+            >
+              Almost there
+            </h1>
+            <p className="mt-1 text-xs text-zinc-500">You can now sign in with your email and password.</p>
+          </div>
+          <div
+            role="status"
+            className="mt-6 flex items-start gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-700"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{confirmation}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('/login')}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+          >
+            <span>Go to sign in</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell onNavigate={onNavigate}>
