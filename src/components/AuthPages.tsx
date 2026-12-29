@@ -265,6 +265,8 @@ export function LoginPage({ onSuccess, onNavigate, banner }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [totp, setTotp] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -272,10 +274,15 @@ export function LoginPage({ onSuccess, onNavigate, banner }: AuthPageProps) {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const res = await loginUser({ email, password });
+    const res = await loginUser({
+      email,
+      password,
+      totp: mfaRequired ? totp.trim() : undefined,
+    });
     setLoading(false);
     if (!res.ok) {
       setError(res.error);
+      if (res.mfaRequired) setMfaRequired(true);
       return;
     }
     onSuccess(res.session);
@@ -328,7 +335,11 @@ export function LoginPage({ onSuccess, onNavigate, banner }: AuthPageProps) {
               required
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setMfaRequired(false);
+                setTotp('');
+              }}
               placeholder="you@organization.com"
               className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-950 outline-none transition focus:border-zinc-400 focus:ring-2 focus:ring-zinc-950/5"
             />
@@ -370,12 +381,36 @@ export function LoginPage({ onSuccess, onNavigate, banner }: AuthPageProps) {
             </div>
           </div>
 
+          {mfaRequired && (
+            <div>
+              <label htmlFor="login-totp" className="block text-xs font-medium text-zinc-700">
+                Authentication code
+              </label>
+              <input
+                id="login-totp"
+                type="text"
+                required
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                pattern="[0-9]{6}"
+                value={totp}
+                onChange={(e) => setTotp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6-digit code"
+                className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-sm tracking-[0.2em] text-zinc-950 outline-none transition focus:border-zinc-400 focus:ring-2 focus:ring-zinc-950/5"
+              />
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Open your authenticator app and enter the current 6-digit code.
+              </p>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-950 py-2.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-60"
           >
-            <span>{loading ? 'Signing in...' : 'Sign in'}</span>
+            <span>{loading ? 'Signing in...' : mfaRequired ? 'Verify & Sign in' : 'Sign in'}</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </form>

@@ -1,5 +1,17 @@
 const TOKEN_KEY = 'passflow_auth_token_v1';
 
+export class ApiError extends Error {
+  status: number;
+  data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
+
 export const API_BASE_URL =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ||
   'https://passflow-api-production.up.railway.app';
@@ -61,7 +73,7 @@ export async function apiFetch<T>(
       typeof data.error === 'string' && data.error
         ? data.error
         : `Request failed (${res.status})`;
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, data);
   }
 
   return data as T;

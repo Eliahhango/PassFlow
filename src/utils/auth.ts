@@ -1,4 +1,4 @@
-import { apiFetch, getAuthToken, setAuthToken } from '../lib/api';
+import { ApiError, apiFetch, getAuthToken, setAuthToken } from '../lib/api';
 
 export const MIN_PASSWORD_LENGTH = 12;
 
@@ -7,6 +7,7 @@ export interface AuthSession {
   name: string;
   email: string;
   organization?: string;
+  mfaEnabled?: boolean;
 }
 
 type AuthListener = (session: AuthSession | null) => void;
@@ -95,7 +96,10 @@ export async function registerUser(input: {
 export async function loginUser(input: {
   email: string;
   password: string;
-}): Promise<{ ok: true; session: AuthSession } | { ok: false; error: string }> {
+  totp?: string;
+}): Promise<
+  { ok: true; session: AuthSession } | { ok: false; error: string; mfaRequired?: boolean }
+> {
   const cleanEmail = input.email.trim().toLowerCase();
   if (!cleanEmail || !input.password) {
     return { ok: false, error: 'Please enter both your email and password.' };
@@ -104,7 +108,11 @@ export async function loginUser(input: {
   try {
     const res = await apiFetch<{ token: string; user: AuthSession }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: cleanEmail, password: input.password }),
+      body: JSON.stringify({
+        email: cleanEmail,
+        password: input.password,
+        ...(input.totp ? { totp: input.totp } : {}),
+      }),
     });
     setAuthToken(res.token);
     notify(res.user);
@@ -113,6 +121,59 @@ export async function loginUser(input: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Invalid email or password.',
+      mfaRequired: err instanceof ApiError && err.data.mfaRequired === true,
+    };
+  }
+}
+
+export async function setupMfa(
+  password: string
+): Promise<{ ok: true; secret: string; otpauthUrl: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch<{ secret: string; otpauthUrl: string }>('/api/auth/mfa/setup', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    return { ok: true, secret: res.secret, otpauthUrl: res.otpauthUrl };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not start two-factor setup.',
+    };
+  }
+}
+
+export async function enableMfa(
+  code: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await apiFetch<{ ok: boolean }>('/api/auth/mfa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    });
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not enable two-factor authentication.',
+    };
+  }
+}
+
+export async function disableMfa(input: {
+  password: string;
+  code: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await apiFetch<{ ok: boolean }>('/api/auth/mfa/disable', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Could not disable two-factor authentication.',
     };
   }
 }

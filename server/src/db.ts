@@ -36,6 +36,9 @@ export async function initDatabase(): Promise<void> {
     alter table users add column if not exists google_sub text;
     alter table users add column if not exists failed_login_attempts integer not null default 0;
     alter table users add column if not exists locked_until timestamptz;
+    alter table users add column if not exists mfa_secret text;
+    alter table users add column if not exists mfa_enabled boolean not null default false;
+    alter table users add column if not exists mfa_last_step bigint;
     create unique index if not exists users_google_sub_idx on users (google_sub) where google_sub is not null;
 
     create table if not exists password_resets (
@@ -126,6 +129,11 @@ export async function initDatabase(): Promise<void> {
 
   try {
     await pool.query("delete from login_attempts where updated_at < now() - interval '1 day'");
+    await pool.query(
+      `delete from password_resets
+       where expires_at < now() - interval '1 day'
+          or (used_at is not null and used_at < now() - interval '1 day')`
+    );
     const sslRes = await pool.query(
       'select coalesce(bool_or(ssl), false) as encrypted from pg_stat_ssl where pid = pg_backend_pid()'
     );

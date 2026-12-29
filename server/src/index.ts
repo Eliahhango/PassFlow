@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import { initDatabase, pool } from './db.js';
+import { buildOtpAuthUrl, generateMfaSecret, verifyTotp } from './mfa.js';
 import { PostgresRateLimitStore } from './rateLimitStore.js';
 import {
   BREACHED_PASSWORD_ERROR,
@@ -89,6 +90,15 @@ const changePasswordLimiter = rateLimit({
   store: new PostgresRateLimitStore('change-password'),
 });
 
+const mfaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many two-factor authentication attempts. Please wait a few minutes.' },
+  store: new PostgresRateLimitStore('mfa'),
+});
+
 const publicTicketLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 120,
@@ -132,7 +142,15 @@ function loginAttemptKey(email: string, ip: string): string {
   return crypto.createHash('sha256').update(`${email}|${ip}`).digest('hex');
 }
 
+let loginFailureWrites = 0;
+
 async function recordLoginFailure(key: string): Promise<void> {
+  loginFailureWrites += 1;
+  if (loginFailureWrites % 200 === 0) {
+    void pool
+      .query("delete from login_attempts where updated_at < now() - interval '1 day'")
+      .catch(() => undefined);
+  }
   await pool.query(
     `insert into login_attempts (key, attempts, locked_until, updated_at)
      values ($1, 1, null, now())
@@ -309,7 +327,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
 
     const result = await pool.query(
       `select id, name, email, organization, password_hash, token_version,
-              failed_login_attempts, locked_until
+              failed_login_attempts, locked_until, mfa_enabled, mfa_secret, mfa_last_step
        from users where email = $1`,
       [email]
     );
@@ -325,6 +343,32 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     if (!valid) {
       await recordLoginFailure(attemptKey);
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (user.mfa_enabled) {
+      const totp = String(req.body?.totp ?? '').trim();
+      if (!totp) {
+        return res.status(401).json({
+          error: 'Enter the 6-digit code from your authenticator app.',
+          mfaRequired: true,
+        });
+      }
+      const mfaResult = verifyTotp(
+        user.mfa_secret ?? '',
+        totp,
+        user.mfa_last_step != null ? Number(user.mfa_last_step) : null
+      );
+      if (!mfaResult.valid || mfaResult.step == null) {
+        await recordLoginFailure(attemptKey);
+        return res.status(401).json({
+          error: 'Invalid authentication code. Please try again.',
+          mfaRequired: true,
+        });
+      }
+      await pool.query('update users set mfa_last_step = $1 where id = $2', [
+        mfaResult.step,
+        user.id,
+      ]);
     }
 
     await pool.query('delete from login_attempts where key = $1', [attemptKey]);
@@ -347,6 +391,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
         name: user.name,
         email: user.email,
         organization: user.organization ?? undefined,
+        mfaEnabled: Boolean(user.mfa_enabled),
       },
     });
   } catch (err) {
@@ -403,7 +448,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
     const name = claims.name?.trim() || email.split('@')[0];
 
     let result = await pool.query(
-      `select id, name, email, organization, token_version
+      `select id, name, email, organization, token_version, mfa_enabled
        from users where google_sub = $1`,
       [claims.sub]
     );
@@ -421,7 +466,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
       result = await pool.query(
         `insert into users (name, email, password_hash, google_sub)
          values ($1, $2, $3, $4)
-         returning id, name, email, organization, token_version`,
+         returning id, name, email, organization, token_version, mfa_enabled`,
         [name, email, placeholderHash, claims.sub]
       );
     }
@@ -439,6 +484,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
         name: user.name,
         email: user.email,
         organization: user.organization ?? undefined,
+        mfaEnabled: Boolean(user.mfa_enabled),
       },
     });
   } catch (err) {
@@ -523,6 +569,13 @@ app.post('/api/auth/forgot-password', forgotPasswordLimiter, async (req, res) =>
     const userRes = await pool.query('select id, name, email from users where email = $1', [email]);
     if (resendKey && userRes.rowCount && userRes.rowCount > 0) {
       const user = userRes.rows[0];
+      const recentRes = await pool.query(
+        "select 1 from password_resets where user_id = $1 and created_at > now() - interval '60 seconds' limit 1",
+        [user.id]
+      );
+      if (recentRes.rowCount && recentRes.rowCount > 0) {
+        return res.json({ ok: true, message: neutralMessage });
+      }
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
@@ -633,7 +686,7 @@ app.post('/api/auth/reset-password', authLimiter, async (req, res) => {
 app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(
-      'select id, name, email, organization from users where id = $1',
+      'select id, name, email, organization, mfa_enabled from users where id = $1',
       [req.userId]
     );
     if (!result.rowCount || result.rowCount === 0) {
@@ -646,10 +699,110 @@ app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
         name: user.name,
         email: user.email,
         organization: user.organization ?? undefined,
+        mfaEnabled: Boolean(user.mfa_enabled),
       },
     });
   } catch {
     return res.status(500).json({ error: 'Failed to load profile.' });
+  }
+});
+
+app.post('/api/auth/mfa/setup', requireAuth, mfaLimiter, async (req: AuthedRequest, res) => {
+  try {
+    const password = String(req.body?.password ?? '');
+    if (!password) {
+      return res.status(400).json({ error: 'Current password is required.' });
+    }
+    const userRes = await pool.query(
+      'select id, email, password_hash, mfa_enabled from users where id = $1',
+      [req.userId]
+    );
+    if (!userRes.rowCount || userRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    const user = userRes.rows[0];
+    const valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    if (user.mfa_enabled) {
+      return res.status(400).json({ error: 'Two-factor authentication is already enabled.' });
+    }
+    const secret = generateMfaSecret();
+    await pool.query('update users set mfa_secret = $1, mfa_last_step = null where id = $2', [
+      secret,
+      req.userId,
+    ]);
+    return res.json({ secret, otpauthUrl: buildOtpAuthUrl(user.email, secret) });
+  } catch {
+    return res.status(500).json({ error: 'Could not start two-factor setup.' });
+  }
+});
+
+app.post('/api/auth/mfa/enable', requireAuth, mfaLimiter, async (req: AuthedRequest, res) => {
+  try {
+    const code = String(req.body?.code ?? '').trim();
+    const userRes = await pool.query(
+      'select mfa_secret, mfa_enabled from users where id = $1',
+      [req.userId]
+    );
+    if (!userRes.rowCount || userRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    const user = userRes.rows[0];
+    if (user.mfa_enabled) {
+      return res.status(400).json({ error: 'Two-factor authentication is already enabled.' });
+    }
+    if (!user.mfa_secret) {
+      return res.status(400).json({ error: 'Start two-factor setup before verifying a code.' });
+    }
+    const verified = verifyTotp(user.mfa_secret, code, null);
+    if (!verified.valid || verified.step == null) {
+      return res.status(400).json({ error: 'Invalid authentication code. Please try again.' });
+    }
+    await pool.query(
+      'update users set mfa_enabled = true, mfa_last_step = $1 where id = $2',
+      [verified.step, req.userId]
+    );
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not enable two-factor authentication.' });
+  }
+});
+
+app.post('/api/auth/mfa/disable', requireAuth, mfaLimiter, async (req: AuthedRequest, res) => {
+  try {
+    const password = String(req.body?.password ?? '');
+    const code = String(req.body?.code ?? '').trim();
+    if (!password || !code) {
+      return res.status(400).json({ error: 'Password and authentication code are required.' });
+    }
+    const userRes = await pool.query(
+      'select password_hash, mfa_secret, mfa_enabled from users where id = $1',
+      [req.userId]
+    );
+    if (!userRes.rowCount || userRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    const user = userRes.rows[0];
+    if (!user.mfa_enabled || !user.mfa_secret) {
+      return res.status(400).json({ error: 'Two-factor authentication is not enabled.' });
+    }
+    const valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    const verified = verifyTotp(user.mfa_secret, code, null);
+    if (!verified.valid) {
+      return res.status(400).json({ error: 'Invalid authentication code. Please try again.' });
+    }
+    await pool.query(
+      'update users set mfa_enabled = false, mfa_secret = null, mfa_last_step = null where id = $1',
+      [req.userId]
+    );
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not disable two-factor authentication.' });
   }
 });
 
