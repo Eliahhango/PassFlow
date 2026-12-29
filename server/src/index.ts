@@ -1672,7 +1672,7 @@ app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
 Live context: ${contextSummary}.
 PassFlow features:
 - Events: create/edit Single-Entry or Round-Trip events (DatePicker, TimePicker, currency e.g. TSH, welcome message).
-- People: register Single Person, Multiple Names (AI Auto-Add or Enter), or Import CSV (Name, Phone, Seat, Paid/Unpaid), Edit participant, Share Link (no app/login needed for travelers), QR Pass, Export CSV.
+- People: register Single Person, Multiple Names (AI Auto-Add or Enter), or Import CSV (Name, Phone, Seat, Paid/Unpaid), Edit participant, Share Link (travelers open the link directly on any phone with NO login or app install needed), QR Pass, Export CSV.
 - Scanner: camera QR scan or manual PF-... ticket code, Departure Leg vs Return Leg toggle, instant Duplicate warning with person & time, Unpaid block, Invalid/tampered signature block, offline queue auto-sync.
 - Audit Log: filterable scan history + Export CSV.
 Keep answers concise (2-4 sentences or 3 short bullet steps) and focused on what the user can click next.`,

@@ -16,6 +16,97 @@ interface ChatMessage {
   content: string;
 }
 
+function renderInlineSegments(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-zinc-950">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-zinc-200/70 px-1 py-0.5 font-mono-code text-[11px] text-zinc-900"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function FormattedAssistantText({ content }: { content: string }) {
+  const lines = content.split(/\r?\n/);
+  const blocks: Array<
+    | { type: 'bullet'; items: string[] }
+    | { type: 'numbered'; items: Array<{ num: string; text: string }> }
+    | { type: 'paragraph'; text: string }
+  > = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const bulletMatch = /^[-*•]\s+(.+)$/.exec(line);
+    if (bulletMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === 'bullet') {
+        last.items.push(bulletMatch[1]);
+      } else {
+        blocks.push({ type: 'bullet', items: [bulletMatch[1]] });
+      }
+      continue;
+    }
+
+    const numMatch = /^(\d+)[.)]\s+(.+)$/.exec(line);
+    if (numMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === 'numbered') {
+        last.items.push({ num: numMatch[1], text: numMatch[2] });
+      } else {
+        blocks.push({ type: 'numbered', items: [{ num: numMatch[1], text: numMatch[2] }] });
+      }
+      continue;
+    }
+
+    blocks.push({ type: 'paragraph', text: line });
+  }
+
+  return (
+    <div className="space-y-2">
+      {blocks.map((block, i) => {
+        if (block.type === 'bullet') {
+          return (
+            <ul key={i} className="list-disc space-y-1 pl-4">
+              {block.items.map((item, j) => (
+                <li key={j}>{renderInlineSegments(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === 'numbered') {
+          return (
+            <ol key={i} className="space-y-1 pl-1">
+              {block.items.map((item, j) => (
+                <li key={j} className="flex gap-1.5">
+                  <span className="font-semibold text-zinc-900">{item.num}.</span>
+                  <span>{renderInlineSegments(item.text)}</span>
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        return <p key={i}>{renderInlineSegments(block.text)}</p>;
+      })}
+    </div>
+  );
+}
+
 const VIEW_HINTS: Record<AppView, string[]> = {
   dashboard: [
     'How do I start my first trip?',
@@ -188,13 +279,17 @@ export function HelpAssistantDrawer({
               className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   msg.role === 'user'
-                    ? 'bg-zinc-950 text-white'
+                    ? 'whitespace-pre-wrap bg-zinc-950 text-white'
                     : 'border border-zinc-200 bg-zinc-50 text-zinc-800'
                 }`}
               >
-                {msg.content}
+                {msg.role === 'assistant' ? (
+                  <FormattedAssistantText content={msg.content} />
+                ) : (
+                  msg.content
+                )}
               </div>
             </div>
           ))}
