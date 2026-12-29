@@ -23,6 +23,10 @@
       "destination": "https://passflow-api-production.up.railway.app/api/:path*"
     },
     {
+      "source": "/health",
+      "destination": "https://passflow-api-production.up.railway.app/health"
+    },
+    {
       "source": "/((?!api/|assets/|icon\\.svg|manifest\\.webmanifest|sw\\.js|robots\\.txt|og-platform\\.png|og-ticket\\.png|og-platform\\.jpg|og-ticket\\.jpg|hero-light\\.jpg|hero-dark\\.jpg|\\.).*)",
       "destination": "/index.html"
     }
