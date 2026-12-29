@@ -8,6 +8,7 @@ import {
   QrCode,
   RefreshCw,
   ScanLine,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
@@ -19,6 +20,7 @@ import {
 } from './components/AuthPages';
 import { DashboardView } from './components/DashboardView';
 import { EventsView } from './components/EventsView';
+import { HelpAssistantDrawer } from './components/HelpAssistantDrawer';
 import { InfoPage, type InfoRoute } from './components/InfoPages';
 import { LandingPage } from './components/LandingPage';
 import { LogsView } from './components/LogsView';
@@ -111,6 +113,7 @@ export function App() {
   const [scanMode, setScanMode] = useState<ScanMode>('departure');
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [hasTicketParam, setHasTicketParam] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1125,6 +1128,16 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => setShowAssistant(true)}
+              aria-label="Ask PassFlow Guide"
+              title="Ask PassFlow Guide for hints"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-zinc-700" />
+              <span className="hidden sm:inline">Ask Guide</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleNavigate('scanner')}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800"
             >
@@ -1290,6 +1303,22 @@ export function App() {
       {showAccountModal && (
         <AccountModal session={session} onClose={() => setShowAccountModal(false)} />
       )}
+
+      {/* TryHackMe-style Context-Aware AI Hint Assistant */}
+      <HelpAssistantDrawer
+        open={showAssistant}
+        onClose={() => setShowAssistant(false)}
+        currentView={view}
+        context={{
+          view,
+          eventName: activeEvent?.name,
+          eventType: activeEvent?.type,
+          participantCount: eventParticipants.length,
+          unpaidCount: eventParticipants.filter((p) => p.paymentStatus === 'unpaid').length,
+          boardedCount: eventParticipants.filter((p) => Boolean(p.departedAt)).length,
+          returnedCount: eventParticipants.filter((p) => Boolean(p.returnedAt)).length,
+        }}
+      />
     </div>
   );
 }

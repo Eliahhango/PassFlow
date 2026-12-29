@@ -320,3 +320,24 @@ export async function parseNamesWithAi(
     body: JSON.stringify({ text }),
   });
 }
+
+export interface AssistContextPayload {
+  view: string;
+  eventName?: string;
+  eventType?: string;
+  participantCount?: number;
+  unpaidCount?: number;
+  boardedCount?: number;
+  returnedCount?: number;
+}
+
+export async function askPassFlowAssistant(input: {
+  message: string;
+  context: AssistContextPayload;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+}): Promise<{ reply: string; source: 'openrouter' | 'local' }> {
+  return apiFetch<{ reply: string; source: 'openrouter' | 'local' }>('/api/ai/assist', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}

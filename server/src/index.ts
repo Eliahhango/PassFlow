@@ -1570,6 +1570,140 @@ app.post('/api/ai/parse-names', requireAuth, async (req: AuthedRequest, res) => 
   }
 });
 
+interface AssistContext {
+  view?: string;
+  eventName?: string;
+  eventType?: string;
+  participantCount?: number;
+  unpaidCount?: number;
+  boardedCount?: number;
+  returnedCount?: number;
+}
+
+function localPassFlowHint(message: string, ctx: AssistContext): string {
+  const q = message.toLowerCase();
+  if (q.includes('camera') || q.includes('scan') && q.includes('not working')) {
+    return 'Hint: Make sure you allow camera access when your browser asks, and open PassFlow over HTTPS (like passflow.eliflix.space). If the camera is busy, you can also type or paste the PF-... ticket code in the manual check-in box right below the scanner.';
+  }
+  if (q.includes('duplicate') || q.includes('already')) {
+    return 'Hint: A Duplicate alert means that ticket was already scanned on the current leg (Departure or Return). PassFlow shows the exact person and original scan time so you can verify whether someone is trying to reuse a screenshot.';
+  }
+  if (q.includes('unpaid') || q.includes('payment')) {
+    return 'Hint: Unpaid tickets are blocked at the gate automatically. Open the People tab, find the traveler, click Edit (or toggle Paid), and save — their existing QR code will work right away.';
+  }
+  if (q.includes('share') || q.includes('link') || q.includes('ticket')) {
+    return 'Hint: Open the People tab, find the traveler, and click Share Link (or open QR Pass and copy the link). Send it via WhatsApp or SMS — the traveler can open it on any phone without installing an app or signing in.';
+  }
+  if (q.includes('return') || q.includes('missing') || q.includes('back')) {
+    return 'Hint: For Round-Trip events, open Scanner and switch the top toggle from Departure to Return Leg before boarding back. Anyone who boarded earlier but has not scanned back in appears in the Not Yet Returned list.';
+  }
+  if (q.includes('name') || q.includes('multiple') || q.includes('csv') || q.includes('bulk')) {
+    return 'Hint: Under People -> Register Traveler, switch to Multiple Names to type or paste a list of names (AI Auto-Add normalizes them automatically), or use Import CSV for columns: Name, Phone, Seat, Paid/Unpaid.';
+  }
+  if (q.includes('fake') || q.includes('tamper') || q.includes('invalid') || q.includes('signature')) {
+    return 'Hint: Every PassFlow QR code is signed with your event secret. An Invalid Signature alert means the QR code was edited, belongs to another event, or is not a genuine PassFlow pass.';
+  }
+  const viewName = ctx.view || 'dashboard';
+  return `Hint (you are on ${viewName}): Try creating or selecting an event under Events, adding travelers under People (single, Multiple Names, or CSV), sharing their ticket links, and scanning them at the gate under Scanner.`;
+}
+
+app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const message = String(req.body?.message ?? '').trim();
+    if (!message) {
+      return res.status(400).json({ error: 'Please enter a question.' });
+    }
+    if (message.length > 1500) {
+      return res.status(400).json({ error: 'Question is too long (max 1500 characters).' });
+    }
+
+    const ctx: AssistContext =
+      req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
+    const historyRaw = Array.isArray(req.body?.history) ? req.body.history : [];
+    const history = historyRaw
+      .slice(-6)
+      .filter(
+        (m: unknown): m is { role: 'user' | 'assistant'; content: string } =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          ((m as { role?: string }).role === 'user' ||
+            (m as { role?: string }).role === 'assistant') &&
+          typeof (m as { content?: unknown }).content === 'string'
+      )
+      .map((m: { role: 'user' | 'assistant'; content: string }) => ({
+        role: m.role,
+        content: m.content.slice(0, 600),
+      }));
+
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    if (!apiKey) {
+      return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+    }
+
+    const contextSummary = [
+      `Current screen: ${ctx.view || 'overview'}`,
+      ctx.eventName ? `Active event: ${ctx.eventName} (${ctx.eventType || 'event'})` : 'No active event selected',
+      typeof ctx.participantCount === 'number' ? `Registered: ${ctx.participantCount}` : null,
+      typeof ctx.unpaidCount === 'number' ? `Unpaid: ${ctx.unpaidCount}` : null,
+      typeof ctx.boardedCount === 'number' ? `Boarded: ${ctx.boardedCount}` : null,
+      typeof ctx.returnedCount === 'number' ? `Returned: ${ctx.returnedCount}` : null,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://passflow.eliflix.space',
+          'X-Title': 'PassFlow',
+        },
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          temperature: 0.3,
+          max_tokens: 280,
+          messages: [
+            {
+              role: 'system',
+              content: `You are PassFlow Guide, an interactive in-app assistant inspired by TryHackMe's Echo. Give short, plain-English, step-by-step hints to help non-technical event organizers solve issues without jargon.
+Live context: ${contextSummary}.
+PassFlow features:
+- Events: create/edit Single-Entry or Round-Trip events (DatePicker, TimePicker, currency e.g. TSH, welcome message).
+- People: register Single Person, Multiple Names (AI Auto-Add or Enter), or Import CSV (Name, Phone, Seat, Paid/Unpaid), Edit participant, Share Link (no app/login needed for travelers), QR Pass, Export CSV.
+- Scanner: camera QR scan or manual PF-... ticket code, Departure Leg vs Return Leg toggle, instant Duplicate warning with person & time, Unpaid block, Invalid/tampered signature block, offline queue auto-sync.
+- Audit Log: filterable scan history + Export CSV.
+Keep answers concise (2-4 sentences or 3 short bullet steps) and focused on what the user can click next.`,
+            },
+            ...history,
+            { role: 'user', content: message },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const reply = payload.choices?.[0]?.message?.content?.trim();
+      if (!reply) {
+        return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+      }
+
+      return res.json({ reply, source: 'openrouter' });
+    } catch {
+      return res.json({ reply: localPassFlowHint(message, ctx), source: 'local' });
+    }
+  } catch {
+    return res.status(400).json({ error: 'Could not get a hint right now.' });
+  }
+});
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API route not found.' });
 });
