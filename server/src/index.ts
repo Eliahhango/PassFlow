@@ -1581,30 +1581,41 @@ interface AssistContext {
 }
 
 function localPassFlowHint(message: string, ctx: AssistContext): string {
-  const q = message.toLowerCase();
-  if (q.includes('camera') || q.includes('scan') && q.includes('not working')) {
-    return 'Hint: Make sure you allow camera access when your browser asks, and open PassFlow over HTTPS (like passflow.eliflix.space). If the camera is busy, you can also type or paste the PF-... ticket code in the manual check-in box right below the scanner.';
+  const q = message.toLowerCase().trim();
+
+  if (/^(hi|hello|hey|habari|mambo|salam|good\s+(morning|afternoon|evening))[\s!.,?]*$/i.test(q)) {
+    const eventPart = ctx.eventName ? `**${ctx.eventName}**` : 'your event or trip';
+    return `Hi! I'm here to help you run ${eventPart} smoothly. What are you working on right now — setting up the event, adding travelers, sharing ticket links, or scanning passes at the gate?`;
+  }
+
+  if (/^(thanks|thank you|asante|ok|okay|cool|got it|great|nice)[\s!.,?]*$/i.test(q)) {
+    return "You're welcome! Let me know what you'd like to tackle next, or ask if anything comes up while managing your event.";
+  }
+
+  if (q.includes('camera') || (q.includes('scan') && q.includes('not working'))) {
+    return 'If the camera is not opening, make sure your browser has camera permission enabled and you are on HTTPS (`passflow.eliflix.space`). While we sort that out, you can also type or paste any `PF-...` ticket code in the manual check-in box right below the scanner. Are you testing on a phone or a laptop?';
   }
   if (q.includes('duplicate') || q.includes('already')) {
-    return 'Hint: A Duplicate alert means that ticket was already scanned on the current leg (Departure or Return). PassFlow shows the exact person and original scan time so you can verify whether someone is trying to reuse a screenshot.';
+    return 'A **Duplicate** alert means that ticket was already scanned on the current leg (Departure or Return), and PassFlow shows who scanned it and when. Is this someone trying to reuse a screenshot, or are they boarding the return trip?';
   }
   if (q.includes('unpaid') || q.includes('payment')) {
-    return 'Hint: Unpaid tickets are blocked at the gate automatically. Open the People tab, find the traveler, click Edit (or toggle Paid), and save — their existing QR code will work right away.';
+    return 'Unpaid tickets are blocked at the gate automatically. Open **People**, find the traveler, click **Edit** (or toggle **Paid**), and save — their existing QR pass will work right away. Would you like to update one person or a whole group?';
   }
   if (q.includes('share') || q.includes('link') || q.includes('ticket')) {
-    return 'Hint: Open the People tab, find the traveler, and click Share Link (or open QR Pass and copy the link). Send it via WhatsApp or SMS — the traveler can open it on any phone without installing an app or signing in.';
+    return 'Open **People**, find the traveler, and click **Share Link** (or open **QR Pass** and copy the link) to send via WhatsApp or SMS — travelers open it directly with no login or app install needed. Are you sharing links one by one or preparing a group trip?';
   }
   if (q.includes('return') || q.includes('missing') || q.includes('back')) {
-    return 'Hint: For Round-Trip events, open Scanner and switch the top toggle from Departure to Return Leg before boarding back. Anyone who boarded earlier but has not scanned back in appears in the Not Yet Returned list.';
+    return 'For **Round-Trip** events, open **Scanner** and switch the top toggle from **Departure** to **Return Leg** before heading back. Anyone who boarded earlier but has not scanned back in appears under **Not Yet Returned**. Are you getting ready for the return trip now?';
   }
   if (q.includes('name') || q.includes('multiple') || q.includes('csv') || q.includes('bulk')) {
-    return 'Hint: Under People -> Register Traveler, switch to Multiple Names to type or paste a list of names (AI Auto-Add normalizes them automatically), or use Import CSV for columns: Name, Phone, Seat, Paid/Unpaid.';
+    return 'Under **People** → **Register Traveler**, switch to **Multiple Names** to type or paste names (AI Auto-Add normalizes them automatically), or use **Import CSV** (`Name, Phone, Seat, Paid/Unpaid`). How many travelers are you adding today?';
   }
   if (q.includes('fake') || q.includes('tamper') || q.includes('invalid') || q.includes('signature')) {
-    return 'Hint: Every PassFlow QR code is signed with your event secret. An Invalid Signature alert means the QR code was edited, belongs to another event, or is not a genuine PassFlow pass.';
+    return 'Every PassFlow QR code is signed with your event secret. An **Invalid Signature** alert means the QR was altered, belongs to another event, or is not a genuine PassFlow pass. Did this happen on a specific traveler’s ticket?';
   }
-  const viewName = ctx.view || 'dashboard';
-  return `Hint (you are on ${viewName}): Try creating or selecting an event under Events, adding travelers under People (single, Multiple Names, or CSV), sharing their ticket links, and scanning them at the gate under Scanner.`;
+
+  const eventLabel = ctx.eventName ? ` for **${ctx.eventName}**` : '';
+  return `I'd be glad to help${eventLabel}! Tell me a bit more about what you want to do — for example, are you setting up an event, registering travelers, sharing ticket links, or scanning passes at the gate?`;
 }
 
 app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
@@ -1668,14 +1679,17 @@ app.post('/api/ai/assist', requireAuth, async (req: AuthedRequest, res) => {
           messages: [
             {
               role: 'system',
-              content: `You are PassFlow Guide, an interactive in-app assistant inspired by TryHackMe's Echo. Give short, plain-English, step-by-step hints to help non-technical event organizers solve issues without jargon.
+              content: `You are PassFlow Guide, a friendly, conversational AI assistant for event planners.
+Unlike a static FAQ bot, you chat naturally with the organizer to understand what they are trying to do and guide them step by step.
+- If the user says hello, gives a greeting, or sends a broad/vague message, greet them warmly and ask 1-2 short clarifying questions to learn what event they are planning or what they need help with right now.
+- When they describe a specific question or issue, give clear, plain-English guidance (2-4 sentences or short bullets) and offer a helpful follow-up question if relevant.
+- Never start replies with "Hint (...):" and never invent features that do not exist.
 Live context: ${contextSummary}.
 PassFlow features:
 - Events: create/edit Single-Entry or Round-Trip events (DatePicker, TimePicker, currency e.g. TSH, welcome message).
 - People: register Single Person, Multiple Names (AI Auto-Add or Enter), or Import CSV (Name, Phone, Seat, Paid/Unpaid), Edit participant, Share Link (travelers open the link directly on any phone with NO login or app install needed), QR Pass, Export CSV.
 - Scanner: camera QR scan or manual PF-... ticket code, Departure Leg vs Return Leg toggle, instant Duplicate warning with person & time, Unpaid block, Invalid/tampered signature block, offline queue auto-sync.
-- Audit Log: filterable scan history + Export CSV.
-Keep answers concise (2-4 sentences or 3 short bullet steps) and focused on what the user can click next.`,
+- Audit Log: filterable scan history + Export CSV.`,
             },
             ...history,
             { role: 'user', content: message },

@@ -146,7 +146,7 @@ export function HelpAssistantDrawer({
       id: 'welcome',
       role: 'assistant',
       content:
-        'Hi! I am PassFlow Guide. Tap a quick hint below or ask me anything if you get stuck — I will give you clear, step-by-step guidance for your current screen.',
+        "Hi! I'm **PassFlow Guide**. Tell me what you're organizing or where you're stuck and we'll walk through it together — or tap a quick topic above.",
     },
   ]);
   const [input, setInput] = useState('');
@@ -236,7 +236,7 @@ export function HelpAssistantDrawer({
                 PassFlow Guide
               </h2>
               <p className="text-[11px] text-zinc-500">
-                Context-aware hints · {context.eventName || 'Workspace'}
+                Interactive assistant · {context.eventName || 'Workspace'}
               </p>
             </div>
           </div>
@@ -316,7 +316,7 @@ export function HelpAssistantDrawer({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask for a hint or describe your issue..."
+              placeholder="Chat with PassFlow Guide..."
               className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-xs text-zinc-950 outline-none transition focus:border-zinc-400 focus:bg-white"
             />
             <button
