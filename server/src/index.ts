@@ -189,7 +189,17 @@ function clampTimestamp(value: unknown, earliest?: string | Date | null): string
   return new Date(t).toISOString();
 }
 
-app.get('/health', async (_req, res) => {
+app.get('/health', async (req, res) => {
+  console.log(
+    'IPDEBUG',
+    JSON.stringify({
+      ip: req.ip,
+      socket: req.socket.remoteAddress,
+      xff: req.headers['x-forwarded-for'],
+      real: req.headers['x-real-ip'],
+      vff: req.headers['x-vercel-forwarded-for'],
+    })
+  );
   res.setHeader('Cache-Control', 'no-store');
   try {
     await pool.query('select 1');
