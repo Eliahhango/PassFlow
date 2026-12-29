@@ -1,9 +1,13 @@
 import { Pool } from 'pg';
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = process.env.DATABASE_URL ?? '';
 
 if (!connectionString) {
   throw new Error('DATABASE_URL environment variable is required.');
+}
+
+if (connectionString.includes('\0')) {
+  throw new Error('DATABASE_URL must not contain NUL bytes (CVE-2026-142201 mitigation).');
 }
 
 export const pool = new Pool({
@@ -138,7 +142,7 @@ export async function initDatabase(): Promise<void> {
       'select coalesce(bool_or(ssl), false) as encrypted from pg_stat_ssl where pid = pg_backend_pid()'
     );
     console.log(
-      `Database connection is ${sslRes.rows[0]?.encrypted ? 'TLS-encrypted' : 'unencrypted'} (host: ${Boolean(connectionString?.includes('railway.internal')) ? 'Railway private network' : 'external'}).`
+      `Database connection is ${sslRes.rows[0]?.encrypted ? 'TLS-encrypted' : 'unencrypted'} (host: ${connectionString.includes('railway.internal') ? 'Railway private network' : 'external'}).`
     );
   } catch (err) {
     console.error('Database startup diagnostics failed:', err);
