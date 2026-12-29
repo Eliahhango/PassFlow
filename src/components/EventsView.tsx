@@ -373,6 +373,29 @@ export function EventsView({
                     <span className="tabular-nums font-medium text-zinc-800">{count}</span> registered
                     {evt.capacity ? ` / ${evt.capacity}` : ''}
                   </p>
+                  {(() => {
+                    const evtPeople = participants.filter((p) => p.eventId === evt.id);
+                    if (evtPeople.length === 0) return null;
+                    const preview = evtPeople.slice(0, 4);
+                    const remaining = evtPeople.length - preview.length;
+                    return (
+                      <div className="flex flex-wrap gap-1 pt-1.5">
+                        {preview.map((person) => (
+                          <span
+                            key={person.id}
+                            className="rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700"
+                          >
+                            {person.name}
+                          </span>
+                        ))}
+                        {remaining > 0 && (
+                          <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-500">
+                            +{remaining} more
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -535,6 +558,39 @@ export function EventsView({
                       </p>
                     </div>
                   )}
+                  {(() => {
+                    const evtMembers = participants.filter((p) => p.eventId === selectedEvent.id);
+                    return (
+                      <div className="rounded-lg border border-zinc-200/80 p-3 sm:col-span-2">
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                          Registered Travelers ({evtMembers.length})
+                        </p>
+                        {evtMembers.length === 0 ? (
+                          <p className="mt-1 text-zinc-500">No travelers registered yet.</p>
+                        ) : (
+                          <div className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                            {evtMembers.map((m) => (
+                              <span
+                                key={m.id}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-800"
+                              >
+                                <span>{m.name}</span>
+                                <span
+                                  className={`text-[10px] ${
+                                    m.paymentStatus === 'paid'
+                                      ? 'text-emerald-700'
+                                      : 'text-rose-600'
+                                  }`}
+                                >
+                                  · {m.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {selectedEvent.notes && (
                     <div className="rounded-lg border border-zinc-200/80 p-3 sm:col-span-2">
                       <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">

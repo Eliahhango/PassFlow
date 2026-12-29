@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passflow-qr-v3';
+const CACHE_NAME = 'passflow-qr-v4';
 const APP_SHELL = ['/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -23,6 +23,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/sw.js') return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
 
   // Network-first for HTML navigations so users always get the latest deployed bundle.
   // Only cache clean app-shell navigations; never cache URLs carrying ticket or search data.

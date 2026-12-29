@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarRange,
   ClipboardList,
@@ -114,6 +114,7 @@ export function App() {
   const [selectedPass, setSelectedPass] = useState<Participant | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
+  const lastAssistantEventRef = useRef<EventItem | null>(null);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
   const [hasTicketParam, setHasTicketParam] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -437,6 +438,7 @@ export function App() {
     const secret = generateSigningSecret();
     setDbError(null);
     const created = await insertEventInDb(session.userId, { ...data, signingSecret: secret });
+    lastAssistantEventRef.current = created;
     setState((prev) => ({
       ...prev,
       events: [created, ...prev.events],
@@ -564,7 +566,10 @@ export function App() {
     paymentStatus: 'paid' | 'unpaid'
   ): Promise<number> => {
     const targetEvent =
-      state.events.find((e) => e.id === state.activeEventId) ?? state.events[0] ?? null;
+      state.events.find((e) => e.id === state.activeEventId) ??
+      lastAssistantEventRef.current ??
+      state.events[0] ??
+      null;
     if (!targetEvent || names.length === 0) {
       throw new Error('Please create or select an event first.');
     }

@@ -59,6 +59,7 @@ export async function apiFetch<T>(
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
+      cache: 'no-store',
       headers,
     });
   } catch {
