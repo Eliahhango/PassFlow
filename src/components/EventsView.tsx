@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EventItem, EventType, Participant } from '../types';
+import { DatePicker, TimePicker } from './DateTimePickers';
 import { SelectDropdown } from './SelectDropdown';
 
 type EventFormData = Omit<EventItem, 'id' | 'createdAt' | 'signingSecret'>;
@@ -205,21 +206,11 @@ export function EventsView({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-medium text-zinc-700">Date</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
-                />
+                <DatePicker value={date} onChange={setDate} ariaLabel="Event date" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-700">Time</label>
-                <input
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
-                />
+                <TimePicker value={time} onChange={setTime} ariaLabel="Event time" />
               </div>
             </div>
 
@@ -624,21 +615,11 @@ export function EventsView({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs font-medium text-zinc-700">Date</label>
-                      <input
-                        type="date"
-                        value={editDate}
-                        onChange={(e) => setEditDate(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-zinc-400"
-                      />
+                      <DatePicker value={editDate} onChange={setEditDate} ariaLabel="Edit event date" />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-zinc-700">Time</label>
-                      <input
-                        type="time"
-                        value={editTime}
-                        onChange={(e) => setEditTime(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-zinc-400"
-                      />
+                      <TimePicker value={editTime} onChange={setEditTime} ariaLabel="Edit event time" />
                     </div>
                   </div>
 

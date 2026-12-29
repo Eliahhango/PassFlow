@@ -13,16 +13,8 @@ export class ApiError extends Error {
 }
 
 function resolveApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '');
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    const isLocal = host === 'localhost' || host === '127.0.0.1';
-    if (!isLocal) {
-      // On Vercel/production, use same-origin /api/* rewrites to avoid CORS & direct-host blocks.
-      return '';
-    }
-  }
-  return configured || 'https://passflow-api-production.up.railway.app';
+  // Always use same-origin /api/* (proxied by Vite in dev and by Vercel rewrites in prod).
+  return '';
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();

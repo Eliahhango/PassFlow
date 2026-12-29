@@ -49,6 +49,25 @@ function csvEscape(val: string | number | null | undefined): string {
   return s;
 }
 
+function normalizePersonName(raw: string): string {
+  const collapsed = raw.trim().replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+  return collapsed
+    .split(' ')
+    .map((word) =>
+      word
+        .split('-')
+        .map((part) =>
+          part
+            .split("'")
+            .map((seg) => (seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : ''))
+            .join("'")
+        )
+        .join('-')
+    )
+    .join(' ');
+}
+
 export function ParticipantsView({
   event,
   participants,
@@ -70,7 +89,11 @@ export function ParticipantsView({
   const [sharedId, setSharedId] = useState<string | null>(null);
 
   // Add state
+  const [entryMode, setEntryMode] = useState<'single' | 'multi'>('single');
   const [name, setName] = useState('');
+  const [multiNameInput, setMultiNameInput] = useState('');
+  const [queuedNames, setQueuedNames] = useState<string[]>([]);
+  const [multiHint, setMultiHint] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [seatOrGroup, setSeatOrGroup] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
@@ -158,15 +181,69 @@ export function ParticipantsView({
     }
   };
 
+  const addMultiName = (raw: string) => {
+    const normalized = normalizePersonName(raw);
+    if (!normalized) return;
+    const exists = queuedNames.some((n) => n.toLowerCase() === normalized.toLowerCase());
+    if (exists) {
+      setMultiHint(`"${normalized}" is already in the list.`);
+      return;
+    }
+    setMultiHint(null);
+    setQueuedNames((prev) => [...prev, normalized]);
+    setMultiNameInput('');
+  };
+
+  const handleMultiKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (multiNameInput.trim()) {
+        addMultiName(multiNameInput);
+      }
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedAmount =
+      paymentStatus === 'paid' ? Number(amountPaid || event.ticketPrice || 0) : 0;
+
+    if (entryMode === 'multi') {
+      const pending = normalizePersonName(multiNameInput);
+      const finalNames = [...queuedNames];
+      if (pending && !finalNames.some((n) => n.toLowerCase() === pending.toLowerCase())) {
+        finalNames.push(pending);
+      }
+      if (finalNames.length === 0) {
+        setMultiHint('Enter at least one name and press Enter.');
+        return;
+      }
+      onBulkImport(
+        finalNames.map((personName) => ({
+          name: personName,
+          phone: '',
+          seatOrGroup: seatOrGroup.trim(),
+          paymentStatus,
+          amountPaid: resolvedAmount,
+        }))
+      );
+      setMultiNameInput('');
+      setQueuedNames([]);
+      setMultiHint(null);
+      setSeatOrGroup('');
+      setPaymentStatus('paid');
+      setAmountPaid(String(event.ticketPrice ?? 0));
+      setShowAdd(false);
+      return;
+    }
+
     if (!name.trim()) return;
     onAddParticipant({
       name: name.trim(),
       phone: phone.trim(),
       seatOrGroup: seatOrGroup.trim(),
       paymentStatus,
-      amountPaid: paymentStatus === 'paid' ? Number(amountPaid || event.ticketPrice || 0) : 0,
+      amountPaid: resolvedAmount,
     });
     setName('');
     setPhone('');
@@ -394,89 +471,244 @@ export function ParticipantsView({
         </form>
       )}
 
-      {/* Single Registration Form */}
+      {/* Registration Form (Single or Multiple Names) */}
       {showAdd && (
         <form onSubmit={handleSubmit} className="animate-enter rounded-xl border border-zinc-200 bg-white p-4">
-          <h3 className="text-sm font-semibold text-zinc-950">New Registration</h3>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <div>
-              <label className="block text-xs font-medium text-zinc-700">Full Name *</label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Amina Hassan"
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700">Phone (Optional)</label>
-              <input
-                type="text"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+255 7..."
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700">Seat / Group</label>
-              <input
-                type="text"
-                value={seatOrGroup}
-                onChange={(e) => setSeatOrGroup(e.target.value)}
-                placeholder="e.g., Seat C4"
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700">Payment Status</label>
-              <div className="mt-1 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentStatus('paid');
-                    setAmountPaid(String(event.ticketPrice ?? 0));
-                  }}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                    paymentStatus === 'paid'
-                      ? 'border-zinc-950 bg-zinc-950 text-white'
-                      : 'border-zinc-200 bg-white text-zinc-600'
-                  }`}
-                >
-                  Paid
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentStatus('unpaid');
-                    setAmountPaid('0');
-                  }}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                    paymentStatus === 'unpaid'
-                      ? 'border-rose-600 bg-rose-600 text-white'
-                      : 'border-zinc-200 bg-white text-zinc-600'
-                  }`}
-                >
-                  Unpaid
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700">
-                Amount ({event.currency})
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={paymentStatus === 'unpaid'}
-                value={amountPaid}
-                onChange={(e) => setAmountPaid(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-zinc-950">New Registration</h3>
+            <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode('single');
+                  setMultiHint(null);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  entryMode === 'single'
+                    ? 'bg-zinc-950 text-white'
+                    : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                Single Person
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode('multi');
+                  setMultiHint(null);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  entryMode === 'multi'
+                    ? 'bg-zinc-950 text-white'
+                    : 'text-zinc-600 hover:text-zinc-950'
+                }`}
+              >
+                Multiple Names
+              </button>
             </div>
           </div>
+
+          {entryMode === 'multi' ? (
+            <div className="mt-3 space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="multi-name-input" className="block text-xs font-medium text-zinc-700">
+                    Enter Names (press Enter after each) *
+                  </label>
+                  <span className="text-[11px] text-zinc-400">
+                    {queuedNames.length} {queuedNames.length === 1 ? 'name' : 'names'} queued
+                  </span>
+                </div>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    id="multi-name-input"
+                    type="text"
+                    value={multiNameInput}
+                    onChange={(e) => {
+                      setMultiNameInput(e.target.value);
+                      if (multiHint) setMultiHint(null);
+                    }}
+                    onKeyDown={handleMultiKeyDown}
+                    placeholder="Type a name and press Enter (e.g., amina hassan)"
+                    className="flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => addMultiName(multiNameInput)}
+                    disabled={!multiNameInput.trim()}
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50"
+                  >
+                    Add
+                  </button>
+                </div>
+                {multiHint && <p className="mt-1 text-xs text-amber-600">{multiHint}</p>}
+              </div>
+
+              {queuedNames.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-2.5">
+                  {queuedNames.map((personName) => (
+                    <span
+                      key={personName}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800"
+                    >
+                      <span>{personName}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQueuedNames((prev) => prev.filter((item) => item !== personName))
+                        }
+                        aria-label={`Remove ${personName}`}
+                        className="rounded text-zinc-400 hover:text-zinc-900"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">
+                    Group / Seat (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={seatOrGroup}
+                    onChange={(e) => setSeatOrGroup(e.target.value)}
+                    placeholder="e.g., Bus 1"
+                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">Payment Status</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentStatus('paid');
+                        setAmountPaid(String(event.ticketPrice ?? 0));
+                      }}
+                      className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                        paymentStatus === 'paid'
+                          ? 'border-zinc-950 bg-zinc-950 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      Paid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentStatus('unpaid');
+                        setAmountPaid('0');
+                      }}
+                      className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                        paymentStatus === 'unpaid'
+                          ? 'border-rose-600 bg-rose-600 text-white'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      Unpaid
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">
+                    Amount per Person ({event.currency})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={paymentStatus === 'unpaid'}
+                    value={amountPaid}
+                    onChange={(e) => setAmountPaid(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., Amina Hassan"
+                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">Phone (Optional)</label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+255 7..."
+                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">Seat / Group</label>
+                <input
+                  type="text"
+                  value={seatOrGroup}
+                  onChange={(e) => setSeatOrGroup(e.target.value)}
+                  placeholder="e.g., Seat C4"
+                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">Payment Status</label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentStatus('paid');
+                      setAmountPaid(String(event.ticketPrice ?? 0));
+                    }}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                      paymentStatus === 'paid'
+                        ? 'border-zinc-950 bg-zinc-950 text-white'
+                        : 'border-zinc-200 bg-white text-zinc-600'
+                    }`}
+                  >
+                    Paid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentStatus('unpaid');
+                      setAmountPaid('0');
+                    }}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                      paymentStatus === 'unpaid'
+                        ? 'border-rose-600 bg-rose-600 text-white'
+                        : 'border-zinc-200 bg-white text-zinc-600'
+                    }`}
+                  >
+                    Unpaid
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">
+                  Amount ({event.currency})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={paymentStatus === 'unpaid'}
+                  value={amountPaid}
+                  onChange={(e) => setAmountPaid(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
+                />
+              </div>
+            </div>
+          )}
           <div className="mt-4 flex justify-end gap-2">
             <button
               type="button"
@@ -490,7 +722,22 @@ export function ParticipantsView({
               className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800"
             >
               <Plus className="h-3.5 w-3.5" />
-              Issue Signed Pass
+              {entryMode === 'multi'
+                ? (() => {
+                    const count =
+                      queuedNames.length +
+                      (multiNameInput.trim() &&
+                      !queuedNames.some(
+                        (n) => n.toLowerCase() === normalizePersonName(multiNameInput).toLowerCase()
+                      )
+                        ? 1
+                        : 0);
+                    return `Issue ${count || ''} Signed ${count === 1 ? 'Pass' : 'Passes'}`.replace(
+                      /\s+/g,
+                      ' '
+                    );
+                  })()
+                : 'Issue Signed Pass'}
             </button>
           </div>
         </form>

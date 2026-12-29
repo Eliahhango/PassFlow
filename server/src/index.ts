@@ -21,7 +21,7 @@ const PORT = Number(process.env.PORT || 4000);
 
 const allowedOrigins = (
   process.env.CORS_ORIGIN ||
-  'https://pass-flow-sigma.vercel.app,http://localhost:5173,http://localhost:4173'
+  'https://passflow.eliflix.space,https://pass-flow-sigma.vercel.app,http://localhost:5173,http://localhost:4173'
 )
   .split(',')
   .map((s) => s.trim())
